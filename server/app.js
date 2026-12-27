@@ -225,7 +225,7 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
 
 // Utetemperatur fra MET Norge (gratis, krever at vi sier hvem vi er).
 export async function fetchOutdoor(lat, lon) {
-  const r = await fetch(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${lat}&lon=${lon}`, { headers: { 'user-agent': 'smartheat-cube/0.1 github.com/hans593/cube-hub' }, signal: AbortSignal.timeout(4000) });
+  const r = await fetch(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${lat}&lon=${lon}`, { headers: { 'user-agent': 'smartheat-cube/0.1 github.com/hans593/cube' }, signal: AbortSignal.timeout(4000) });
   if (!r.ok) return null;
   return (await r.json()).properties.timeseries[0].data.instant.details.air_temperature ?? null;
 }
