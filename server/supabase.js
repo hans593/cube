@@ -16,7 +16,7 @@ async function verify(token) {
   return u.id ? { sub: u.id, email: u.email } : null;
 }
 
-const origins = (env('ALLOWED_ORIGINS') || 'https://hans593.github.io,http://localhost:8081').split(',').map(x => x.trim()).filter(Boolean);
+const origins = (env('ALLOWED_ORIGINS') || 'https://bruker.smartheat.no,https://hans593.github.io,http://localhost:8081').split(',').map(x => x.trim()).filter(Boolean);
 const app = createApp({ sql, verify, origins, idleSeconds: Number(env('IDLE_SECONDS')) || 60, review: createReviewer({ apiKey: env('ANTHROPIC_API_KEY') }) });
 
 // Stien begynner med funksjonsnavnet (/api/...). Resten er den samme som før.

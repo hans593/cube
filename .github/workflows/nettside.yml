@@ -1,4 +1,4 @@
-# Bygger appen og legger den ut på https://hans593.github.io/cube/
+# Bygger appen og legger den ut på https://bruker.smartheat.no/
 name: Nettside
 on:
   push:
@@ -28,7 +28,6 @@ jobs:
       - run: npx expo export -p web
         working-directory: app
         env:
-          WEB_BASE: /cube
           # Adresser og publiserbar nøkkel, ikke hemmeligheter.
           EXPO_PUBLIC_API_URL: https://xopwfrytqrjchvexxfon.supabase.co/functions/v1/api
           EXPO_PUBLIC_AUTH_URL: https://xopwfrytqrjchvexxfon.supabase.co/auth/v1
