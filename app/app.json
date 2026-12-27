@@ -22,6 +22,12 @@
     },
     "runtimeVersion": {
       "policy": "appVersion"
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "36654497-ad02-4c7d-8bd3-507f40e0b3c8"
+      }
+    },
+    "owner": "hsandvold"
   }
 }
