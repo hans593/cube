@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lager et ferdig Cube-bilde av et Armbian-bilde. Kjøres i Ubuntu (WSL) på PC-en:
 #   sudo bash image/build.sh <armbian.img> <cube-ezsp-ncp.gbl> <ut.img>
-# Det ferdige bildet inneholder registreringsnøkkelen og root-passordet. Hold det privat.
+# Det ferdige bildet inneholder registreringsnøkkelen. Hold det privat.
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Kjør med sudo"; exit 1; }
 [ $# = 3 ] || { echo "Bruk: sudo bash image/build.sh <armbian.img> <radio.gbl> <ut.img>"; exit 1; }
@@ -14,9 +14,14 @@ radio_rev=d07a4202bbf6ae630ce799ca0a6dd17b7cce39de
 
 read -rsp "Registreringsnøkkel (vises ikke): " enroll; echo
 [[ "$enroll" =~ ^[0-9a-f]{32}$ ]] || { echo "Nøkkelen skal være 32 tegn (0-9, a-f)"; exit 1; }
-read -rsp "Root-passord for hubene (minst 12 tegn): " pw; echo
-read -rsp "Gjenta passordet: " pw2; echo
-[ "$pw" = "$pw2" ] && [ ${#pw} -ge 12 ] || { echo "Passordene er ulike eller for korte"; exit 1; }
+# SSH bare med nøkkel. Nøkkelen lages første gang og ligger hos deg, ikke i repoet.
+user=${SUDO_USER:-root}
+key=$(getent passwd "$user" | cut -d: -f6)/.ssh/cube_hub
+if [ ! -f "$key.pub" ]; then
+  echo "== Lager SSH-nøkkel for hubene. Velg gjerne et passord på nøkkelen (kan stå tomt)."
+  sudo -u "$user" mkdir -p "$(dirname "$key")"
+  sudo -u "$user" ssh-keygen -t ed25519 -f "$key" -C cube-hub
+fi
 
 apt-get update -q
 apt-get install -y -q qemu-user-static binfmt-support cloud-guest-utils parted e2fsprogs git
@@ -71,10 +76,13 @@ install -m 644 "$repo/image/cube-firstboot.service" "$mnt/etc/systemd/system/"
 chroot "$mnt" systemctl enable cube-firstboot
 ( umask 077; printf 'SERVER=%s\nENROLL=%s\n' "$server" "$enroll" > "$mnt/etc/cube/image.env" )
 
-echo "== Passord, språk og opprydding"
-printf 'root:%s\n' "$pw" | chroot "$mnt" chpasswd
+echo "== SSH-nøkkel, språk og opprydding"
+install -d -m 700 "$mnt/root/.ssh"
+install -m 600 "$key.pub" "$mnt/root/.ssh/authorized_keys"
+printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n' > "$mnt/etc/ssh/sshd_config.d/00-cube.conf"
+chroot "$mnt" passwd -l root
 rm -f "$mnt/root/.not_logged_in_yet"
-chroot "$mnt" chage -d "$(date +%F)" root
+chroot "$mnt" chage -d "$(date +%F)" -E -1 root
 ln -sfn /usr/share/zoneinfo/Europe/Oslo "$mnt/etc/localtime"; echo Europe/Oslo > "$mnt/etc/timezone"
 echo 'LANG=C.UTF-8' > "$mnt/etc/default/locale"
 chroot "$mnt" apt-get clean
@@ -85,3 +93,4 @@ mv "$mnt/etc/resolv.conf.cube" "$mnt/etc/resolv.conf"
 sync
 echo
 echo "Ferdig: $out"
+echo "SSH til en hub: ssh -i $key root@IP   (ta sikkerhetskopi av $key)"

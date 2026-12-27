@@ -87,5 +87,6 @@ Prosjekt «cube». Funksjonen `api` bygges fra `server/supabase.js` til `supabas
 
 I Ubuntu (WSL), fra repoet: `sudo bash image/build.sh <armbian.img> <cube-ezsp-ncp.gbl> <ut.img>`.
 Huben lager egen ID, flasher Zigbee-radioen og registrerer seg ved første oppstart.
-Bildet inneholder registreringsnøkkelen og root-passordet, så det skal aldri legges i git eller deles åpent.
+SSH går bare med nøkkelen `~/.ssh/cube_hub`, som lages ved første bygg. Ta sikkerhetskopi av den.
+Bildet inneholder registreringsnøkkelen, så det skal aldri legges i git eller deles åpent.
 Ny registreringsnøkkel betyr nytt bilde.
