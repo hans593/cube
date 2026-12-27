@@ -107,6 +107,24 @@ function Control({ c, value, set }) {
   );
 }
 
+const TYPES = { Router: 'Ruter (videresender)', EndDevice: 'Endeenhet' };
+function NetDevice({ d }) {
+  const [open, setOpen] = useState(false);
+  const n = d.state?.net || {}, s = d.state || {};
+  const rows = [['Signal (0–255)', s.link], ['Type', TYPES[n.type] || n.type], ['Strøm', n.power], ['Batteri', s.battery != null ? s.battery + ' %' : undefined],
+    ['Sist sett', n.lastSeen ? new Date(n.lastSeen).toLocaleString('nb-NO') : undefined], ['Fastvare', [n.firmware, n.date].filter(Boolean).join(' · ') || undefined],
+    ['Produsent', n.maker], ['Modell-ID', n.modelId], ['IEEE-adresse', d.ieee], ['Nettverksadresse', n.address != null ? '0x' + n.address.toString(16) : undefined],
+    ['Intervju fullført', n.interview], ['Støttet', n.supported]].filter(r => r[1] !== undefined && r[1] !== null);
+  return (
+    <View style={{ gap: 3 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={'Tilkobling ' + d.name} onPress={() => setOpen(!open)}>
+        <Row style={{ justifyContent: 'space-between' }}><T style={{ flex: 1 }}>{d.name}</T><T mut>{d.model || ''}{s.link != null ? ` · signal ${s.link}` : ''} {open ? '▲' : '▼'}</T></Row>
+      </Pressable>
+      {open && rows.map(([l, v]) => <Row key={l} style={{ justifyContent: 'space-between' }}><T mut>{l}</T><T mut style={{ flexShrink: 1 }}>{typeof v === 'boolean' ? shown(v) : String(v)}</T></Row>)}
+    </View>
+  );
+}
+
 // Hubsiden: status, enhetene, og for admin det samme innsynet i MQTT som i Zigbee2MQTT.
 export function HubPanel({ hub, home, run, admin }) {
   const [data, setData] = useState(null), [problem, setProblem] = useState('');
@@ -121,11 +139,23 @@ export function HubPanel({ hub, home, run, admin }) {
   const devices = home.devices.filter(d => d.hubId === hub.id);
   const messages = (data?.messages || []).filter(m => (m.topic + m.payload).toLowerCase().includes(filter.toLowerCase())).slice(-30).reverse();
   const info = data?.info;
+  const nameOf = ieee => (ieee === info?.ieee ? 'Huben' : devices.find(d => d.ieee === ieee)?.name || ieee);
   return (
     <View style={{ gap: 8 }}>
       <T mut>Versjon {hub.version || '–'} · sist sett {hub.lastSeen ? new Date(hub.lastSeen).toLocaleString('nb-NO') : '–'}</T>
       {info && <T mut>Zigbee2MQTT {info.version} · {info.coordinator} · kanal {info.channel} · {info.permit_join ? 'paring åpen' : 'paring stengt'}</T>}
-      {devices.map(d => <Row key={d.ieee} style={{ justifyContent: 'space-between' }}><T style={{ flex: 1 }}>{d.name}</T><T mut>{d.model || ''}{d.state?.link != null ? ` · signal ${d.state.link}` : ''}</T></Row>)}
+      {info?.revision && <T mut>Radiofastvare {info.revision} · PAN {info.pan} · hubens adresse {info.ieee}</T>}
+      <Title>Zigbee-enheter</Title>
+      {devices.map(d => <NetDevice key={d.ieee} d={d} />)}
+      {!devices.length && <T mut>Ingen enheter ennå.</T>}
+      <Button label="Søk etter nye enheter (4 min)" onPress={() => run('POST', path + '/permit-join')} />
+      {canMqtt && <>
+        <Title>Nettverkskart</Title>
+        <Button label="Hent kart" onPress={() => run('POST', path + '/mqtt', { topic: 'bridge/request/networkmap', payload: '{"type":"raw","routes":false}' })} />
+        <T mut>{data?.map ? 'Hentet ' + new Date(data.map.t).toLocaleTimeString('nb-NO') : 'Kan ta et minutt.'}</T>
+        {data?.map?.links.map((l, i) => <Row key={i} style={{ justifyContent: 'space-between' }}><T style={{ flex: 1 }}>{nameOf(l.from)} → {nameOf(l.to)}</T><T mut>signal {l.lqi}</T></Row>)}
+        {data?.map && !data.map.links.length && <T mut>Ingen forbindelser meldt.</T>}
+      </>}
       {admin && !canMqtt && <T mut>Oppdater huben for å få MQTT-vinduet.</T>}
       {canMqtt && <>
         <Title>MQTT</Title>
@@ -142,7 +172,6 @@ export function HubPanel({ hub, home, run, admin }) {
         <Row style={{ flexWrap: 'wrap' }}>
           {devices.filter(d => d.protocol === 'zigbee').map(d => <Button key={d.ieee} label={d.name} onPress={() => { setTopic(d.ieee + '/set'); setPayload('{}'); }} />)}
           <Button label="Rekonfigurer" onPress={() => { setTopic('bridge/request/device/configure'); setPayload(`{"id":"${devices[0]?.ieee || ''}"}`); }} />
-          <Button label="Nettverkskart" onPress={() => { setTopic('bridge/request/networkmap'); setPayload('{"type":"raw"}'); }} />
         </Row>
         <Input value={topic} onChangeText={setTopic} placeholder="Emne, f.eks. 0x…/set" autoCapitalize="none" autoCorrect={false} accessibilityLabel="Emne" />
         <Input value={payload} onChangeText={setPayload} placeholder='{"system_mode":"heat"}' autoCapitalize="none" autoCorrect={false} multiline accessibilityLabel="Innhold" />

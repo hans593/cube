@@ -53,6 +53,7 @@ advanced:
   network_key: GENERATE
   pan_id: GENERATE
   ext_pan_id: GENERATE
+  last_seen: ISO_8601
 YAML
 else
   # Gammel installasjon hadde åpen nettside uten passord. Lukk den til selve huben.
@@ -65,7 +66,7 @@ else
   (cd $z && node -e '
     const fs=require("fs"), Y=require(require.resolve("js-yaml",{paths:[process.cwd()]}));
     const f="data/configuration.yaml", c=Y.load(fs.readFileSync(f,"utf8"));
-    if (c.device_options?.retain !== true) { c.device_options={...c.device_options,retain:true}; fs.writeFileSync(f,Y.dump(c)); }
+    if (c.device_options?.retain !== true || c.advanced?.last_seen !== "ISO_8601") { c.device_options={...c.device_options,retain:true}; c.advanced={...c.advanced,last_seen:"ISO_8601"}; fs.writeFileSync(f,Y.dump(c)); }
   ') || echo "ADVARSEL: klarte ikke å slå på lagring av siste verdier."
 fi
 

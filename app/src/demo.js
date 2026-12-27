@@ -19,6 +19,7 @@ db.homes[0].devices[0].controls = [
   { p: 'child_lock', name: 'Child lock', type: 'binary', access: 7, on: 'LOCK', off: 'UNLOCK', cat: 'config' },
   { p: 'local_temperature', name: 'Local temperature', type: 'numeric', access: 5, unit: '°C' },
 ];
+db.homes[0].devices[0].state.net = { type: 'EndDevice', address: 4660, power: 'Battery', firmware: '1.0', modelId: 'EONE-BATB', maker: 'ENGO', interview: true, supported: true, lastSeen: new Date().toISOString() };
 db.homes[0].devices[0].state.values = { system_mode: 'heat', local_temperature_calibration: 0, child_lock: 'UNLOCK', local_temperature: 20.8, linkquality: 140 };
 const fail = m => { throw new Error(m); };
 export async function demo(method, path, body = {}) {
@@ -27,7 +28,7 @@ export async function demo(method, path, body = {}) {
   const owner = hubId => db.homes.find(h => h.hubs.some(x => x.id === hubId)) || fail('Fant ikke huben');
   const log = action => db.log.unshift({ id: ++n, action, at: new Date().toISOString() });
   const copy = x => JSON.parse(JSON.stringify(x));
-  if (a === 'hubs' && c === 'console') return { console: { info: { version: '2.14.4', coordinator: 'EmberZNet', channel: 11, permit_join: false }, messages: [{ t: Date.now(), topic: 'd1', payload: '{"local_temperature":20.8,"linkquality":140}' }] } };
+  if (a === 'hubs' && c === 'console') return { console: { info: { version: '2.14.4', coordinator: 'EmberZNet', channel: 11, permit_join: false, ieee: 'hub', revision: '7.4.4', pan: 6754 }, map: { t: Date.now(), links: [{ from: 'd1', to: 'hub', lqi: 140 }] }, messages: [{ t: Date.now(), topic: 'd1', payload: '{"local_temperature":20.8,"linkquality":140}' }] } };
   if (a === 'hubs' && c === 'mqtt') return { ok: true };
   if (a === 'devices' && d === 'set') { owner(b).devices.find(y => y.ieee === c).state.values[body.property] = body.value; return { ok: true }; }
   if (a === 'suggestions') return method === 'GET' ? { suggestions: [] } : { ok: true };

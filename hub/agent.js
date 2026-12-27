@@ -21,8 +21,14 @@ export function summarize(d, s = {}) {
   const prop = setpointProperty(d), num = v => (typeof v === 'number' ? v : undefined);
   const state = { temp: num(s.local_temperature ?? s.temperature), setpoint: num(prop ? s[prop] : undefined), battery: num(s.battery), link: num(s.linkquality),
     heating: s.running_state !== undefined ? s.running_state === 'heat' : typeof s.heating === 'string' ? s.heating === 'ON' : undefined };
-  return { ieee: d.ieee_address, protocol: 'zigbee', vendor: d.definition?.vendor, model: d.definition?.model, kind: classify(d), state: { ...state, values: valuesOf(s) }, controls: controlsOf(d.definition?.exposes) };
+  return { ieee: d.ieee_address, protocol: 'zigbee', vendor: d.definition?.vendor, model: d.definition?.model, kind: classify(d), state: { ...state, values: valuesOf(s), net: network(d, s) }, controls: controlsOf(d.definition?.exposes) };
 }
+
+// Tilkoblingsdetaljene Zigbee2MQTT viser for hver enhet.
+export const network = (d, s = {}) => ({ type: d.type, address: d.network_address, power: d.power_source, firmware: d.software_build_id, date: d.date_code,
+  modelId: d.model_id, maker: d.manufacturer, interview: d.interview_completed, supported: d.supported, lastSeen: typeof s.last_seen === 'string' ? s.last_seen : undefined });
+
+export const links = data => (data?.value?.links || []).slice(0, 300).map(l => ({ from: l.source?.ieeeAddr, to: l.target?.ieeeAddr, lqi: l.linkquality ?? l.lqi }));
 
 export function verifyUpdate(buf, update, publicKeyPem) {
   if (!/^\d+\.\d+\.\d+$/.test(update.version)) return false;
@@ -34,7 +40,7 @@ export function verifyUpdate(buf, update, publicKeyPem) {
 export async function createAgent({ config, mqtt, fetchFn = fetch, log = console.log, installUpdate, adapters = {} }) {
   const extra = Object.values(adapters);
   const devices = new Map(), states = new Map();
-  let listed = false, watched = false, info = null; const messages = [];
+  let listed = false, watched = false, info = null, map = null, coordinator = null; const messages = [];
   let button = false, results = [], failedVersion = null;
   const base = config.baseTopic || 'zigbee2mqtt';
   mqtt.on('message', (topic, payload) => {
@@ -42,14 +48,15 @@ export async function createAgent({ config, mqtt, fetchFn = fetch, log = console
     const rest = topic.slice(base.length + 1);
     let data; try { data = JSON.parse(payload.toString()); } catch { data = undefined; }
     // Siste meldinger til MQTT-vinduet i appen. Sikkerhetskopier tas aldri med.
-    if (rest === 'bridge/info' && data) info = redact({ version: data.version, coordinator: data.coordinator?.type, channel: data.network?.channel, permit_join: data.permit_join, log_level: data.log_level });
+    if (rest === 'bridge/info' && data) info = redact({ version: data.version, coordinator: data.coordinator?.type, revision: data.coordinator?.meta?.revision, channel: data.network?.channel, pan: data.network?.pan_id, permit_join: data.permit_join, log_level: data.log_level });
+    if (rest === 'bridge/response/networkmap' && data?.status === 'ok') { map = { t: Date.now(), links: links(data.data) }; return; }
     if (!/^bridge\/(devices|info|groups|definitions|converters|extensions)$|backup/.test(rest)) {
       messages.push({ t: Date.now(), topic: rest, payload: (data === undefined ? payload.toString() : JSON.stringify(redact(data))).slice(0, 600) });
       if (messages.length > 60) messages.shift();
     }
     if (data === undefined) return;
     if (rest === 'bridge/devices' && Array.isArray(data)) {
-      devices.clear(); for (const d of data) if (d.type !== 'Coordinator') devices.set(d.ieee_address, d); listed = true;
+      devices.clear(); for (const d of data) if (d.type !== 'Coordinator') devices.set(d.ieee_address, d); else coordinator = d.ieee_address; listed = true;
     } else if (!rest.startsWith('bridge/') && !/\/(set|get|availability)$/.test(rest)) states.set(rest, data);
   });
   await mqtt.subscribeAsync(base + '/#');
@@ -92,7 +99,7 @@ export async function createAgent({ config, mqtt, fetchFn = fetch, log = console
       const sent = results, pressed = button;
       const list = [...devices.values()].map(d => summarize(d, states.get(d.friendly_name)));
       for (const a of extra) list.push(...a.list());
-      const res = await post('/hub/sync', { version: config.version, button: pressed, results: sent, devices: list, complete: listed && extra.every(a => a.ready()), features: ['mqtt', ...Object.keys(adapters)], ...(watched ? { console: { info, messages } } : {}) });
+      const res = await post('/hub/sync', { version: config.version, button: pressed, results: sent, devices: list, complete: listed && extra.every(a => a.ready()), features: ['mqtt', ...Object.keys(adapters)], ...(watched ? { console: { info: info && { ...info, ieee: coordinator }, messages, map } } : {}) });
       watched = !!res.console;
       results = results.slice(sent.length); if (pressed) button = false;
       for (const c of res.commands || []) {

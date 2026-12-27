@@ -90,6 +90,9 @@ test('hele løpet fra knappetrykk til settpunkt', async t => {
   await agent.sync(); await agent.sync();
   const con = (await call('kari', 'GET', '/api/hubs/' + hubId + '/console')).body.console;
   assert.ok(con.messages.some(m => m.topic === '0xaaa'));
+  await z2m.publishAsync('zigbee2mqtt/bridge/response/networkmap', JSON.stringify({ status: 'ok', data: { value: { links: [{ source: { ieeeAddr: '0xaaa' }, target: { ieeeAddr: '0x0' }, linkquality: 99 }] } } }));
+  await sleep(100); await agent.sync();
+  assert.equal((await call('kari', 'GET', '/api/hubs/' + hubId + '/console')).body.console.map.links[0].lqi, 99);
   assert.equal((await call('kari', 'POST', '/api/hubs/' + hubId + '/mqtt', { topic: '0xaaa/set', payload: '{"x":1}' })).status, 200);
   await agent.sync(); await sleep(100);
   assert.deepEqual(published.at(-1), ['zigbee2mqtt/0xaaa/set', { x: 1 }]);
