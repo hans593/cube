@@ -237,59 +237,6 @@ export function Rooms({ home, run, suggestions = [], admin }) {
   );
 }
 
-function Tuya({ hubId, run }) {
-  const [open, setOpen] = useState(false), [sent, setSent] = useState(false), [scale, setScale] = useState(1);
-  const [v, setV] = useState({ deviceId: '', localKey: '', ip: '' });
-  const field = (key, placeholder, extra) => <Input value={v[key]} onChangeText={x => setV({ ...v, [key]: x })} placeholder={placeholder} autoCapitalize="none" autoCorrect={false} {...extra} />;
-  if (!open) return <Button label="Legg til Tuya Wi-Fi-termostat" onPress={() => { setOpen(true); setSent(false); }} />;
-  const add = async () => { if ((await run('POST', `/api/hubs/${enc(hubId)}/tuya`, { ...v, scale })) !== false) { setV({ deviceId: '', localKey: '', ip: '' }); setSent(true); } };
-  return (
-    <View style={{ gap: 8 }}>
-      <T mut>Enheten må være på samme nett som huben. Enhets-ID og lokal nøkkel finner du på iot.tuya.com. Nøkkelen lagres bare på huben.</T>
-      {field('deviceId', 'Enhets-ID')}{field('localKey', 'Lokal nøkkel (16 tegn)', { secureTextEntry: true })}{field('ip', 'IP-adresse (valgfri)')}
-      <T mut>Temperaturen fra enheten deles på (prøv 2 eller 10 hvis den viser for høyt)</T>
-      <Row>{[1, 2, 10].map(x => <Button key={x} label={String(x)} on={scale === x} onPress={() => setScale(x)} />)}</Row>
-      <Row><Button label="Legg til" on onPress={add} /><Button label="Lukk" onPress={() => setOpen(false)} /></Row>
-      {sent && <T mut>Sendt til huben. Enheten dukker opp under «Rom».</T>}
-    </View>
-  );
-}
-
-export function AddScreen({ home, run }) {
-  const [pairing, setPairing] = useState(null);
-  if (!home) return null;
-  const pair = async id => { if ((await run('POST', `/api/hubs/${enc(id)}/permit-join`)) !== false) setPairing(id); };
-  return (
-    <View>
-      <Title>1. Hub</Title>
-      {home.hubs.map(h => (
-        <Card key={h.id}>
-          <Row style={{ justifyContent: 'space-between' }}><T>{h.id}</T><T style={{ color: h.online ? C.ok : C.bad }}>{h.online ? 'På nett' : 'Frakoblet'}</T></Row>
-          <Button label="Søk Zigbee (4 min)" on={pairing === h.id} onPress={() => pair(h.id)} />
-          {pairing === h.id && <T mut>Sett enheten i paringsmodus nå. Den dukker opp under «Rom».</T>}
-          {h.features?.includes('zwave') && <Row style={{ flexWrap: 'wrap' }}>
-            <Button label="Søk Z-Wave (2 min)" onPress={() => run('POST', `/api/hubs/${enc(h.id)}/zwave`, {})} />
-            <Button label="Fjern Z-Wave-enhet" onPress={() => run('POST', `/api/hubs/${enc(h.id)}/zwave`, { exclude: true })} />
-          </Row>}
-          {h.features?.includes('tuya') && <Tuya hubId={h.id} run={run} />}
-        </Card>
-      ))}
-      <Card>
-        <T>Legg til hub</T>
-        <T mut>Koble huben til strøm og nettverkskabel. Trykk kort på funksjonsknappen, og skriv inn hub-ID innen 10 minutter.</T>
-        <Add placeholder="CUBE-XXXX-XXXX" autoCapitalize="characters" onAdd={hubId => run('POST', '/api/claim', { homeId: home.id, hubId })} />
-      </Card>
-      <Title>2. Rom</Title>
-      <Card>
-        {home.rooms.map(r => <Row key={r.id} style={{ justifyContent: 'space-between' }}><T>{r.name}</T><Confirm label="Fjern" question="Fjerne rommet?" onYes={() => run('DELETE', '/api/rooms/' + r.id)} /></Row>)}
-        <Add placeholder="Nytt rom, f.eks. Stue" onAdd={name => run('POST', '/api/rooms', { homeId: home.id, name })} />
-      </Card>
-      <Title>3. Enheter</Title>
-      <Card><T mut>Termostat, viftekonvektor, repeater: start paring på huben over. Typen kjennes igjen automatisk og kan endres under «Endre».</T></Card>
-    </View>
-  );
-}
-
 // Posisjonen hører til stedet: søk opp adressen (Kartverket), eller bruk der du er hvis du står der.
 function Place({ home, run }) {
   const [q, setQ] = useState(''), [hits, setHits] = useState([]), [note, setNote] = useState('');

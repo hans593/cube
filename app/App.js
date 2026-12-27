@@ -3,7 +3,8 @@ import { Platform, Pressable, SafeAreaView, ScrollView, StatusBar, Text, View } 
 import { api, isDemo, restore, signIn, signOut } from './src/api';
 import { C } from './src/theme';
 import { Add, Button, Card, Input, Logo, Row, T } from './src/ui';
-import { AddScreen, Admin, Rooms, Settings } from './src/screens';
+import { AddScreen } from './src/add';
+import { Admin, Rooms, Settings } from './src/screens';
 
 function Login({ done }) {
   const [email, setEmail] = useState(''), [pw, setPw] = useState(''), [err, setErr] = useState('');
