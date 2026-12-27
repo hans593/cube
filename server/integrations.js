@@ -1,6 +1,9 @@
-// Valgfrie integrasjoner: brukeren kobler sin egen konto hos en leverandør til et hjem. Bare lesing.
+// Valgfrie integrasjoner: brukeren kobler sin egen konto hos en leverandør til et hjem.
+// Bare lesing, unntatt der leverandøren har «control» (Plejd-termostater).
 // Pålogging lagres kryptert (AES-256-GCM) og sendes aldri tilbake til appen.
 // Hver leverandør gir en liste med { id, name, text }, så appen kan vise alle på samme måte.
+import * as plejd from './plejd.js';
+
 const nf = v => Number(v).toLocaleString('nb-NO', { maximumFractionDigits: 1 });
 const has = v => v !== undefined && v !== null && v !== '' && !Number.isNaN(Number(v));
 // Feil med «show» kan vises til brukeren. «denied» teller som et mislykket innloggingsforsøk.
@@ -72,6 +75,7 @@ export const PROVIDERS = {
   zaptec: { fields: ['username', 'password'], ttl: 60000, read: zaptec },
   tibber: { fields: ['token'], ttl: 300000, read: tibber },
   gardena: { fields: ['clientId', 'clientSecret'], ttl: 900000, read: gardena },
+  plejd: { fields: ['username', 'password'], ttl: 300000, read: plejd.read, control: plejd.setTemperature },
 };
 
 // Nøkkelen utledes av en hemmelighet som bare finnes i servermiljøet, ikke i databasen.

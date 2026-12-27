@@ -17,7 +17,7 @@ const RELEASE_URL = 'https://github.com/hans593/cube/releases/latest/download/ma
 const CLIMATE = ['termostat', 'viftekonvektor'];
 const KINDS = ['termostat', 'viftekonvektor', 'repeater', 'styringsenhet', 'annet'];
 
-export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor = fetchOutdoor, now = () => new Date(), review = null, fetchFn = fetch, vault = null, mail = null, emailOf = async () => null }) {
+export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor = fetchOutdoor, now = () => new Date(), review = null, fetchFn = fetch, vault = null, connect = null, mail = null, emailOf = async () => null }) {
   const one = async (q, p) => (await sql(q, p))[0];
   const audit = (actor, action, hub, detail = {}) => sql('insert into audit(actor,action,hub_id,detail) values($1,$2,$3,$4)', [actor, action, hub, JSON.stringify(detail)]);
   const at = (ms = 0) => new Date(now().getTime() + ms).toISOString();
@@ -83,7 +83,7 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
         const p = PROVIDERS[row.provider]; if (!p) continue;
         let hit = cache.get(row.secret);
         if (!hit || now() - hit.at > p.ttl) {
-          try { hit = { at: now(), devices: await p.read(await vault.open(`${h.id}/${row.provider}`, row.secret), fetchFn) }; }
+          try { hit = { at: now(), devices: await p.read(await vault.open(`${h.id}/${row.provider}`, row.secret), fetchFn, { connect }) }; }
           catch (e) { hit = { at: now(), devices: [], error: e.show ? e.message : 'Fikk ikke hentet data' }; }
           cache.set(row.secret, hit);
         }
@@ -96,6 +96,16 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
       await audit(user.id, 'integrasjon-fjernet', null, { home: h.id, provider }); return { ok: true };
     }
     need(method === 'POST', 404, 'Finnes ikke');
+    if (provider) { // styring av en enhet hos en tilkoblet leverandør
+      const p = Object.hasOwn(PROVIDERS, provider) && PROVIDERS[provider];
+      const row = p?.control && await one('select secret from integrations where home_id=$1 and provider=$2', [h.id, provider]);
+      need(row, 404, 'Kan ikke styres');
+      try { await p.control(await vault.open(`${h.id}/${provider}`, row.secret), fetchFn, { connect }, String(body.device || ''), body.value); }
+      catch (e) { need(false, 400, e.show ? e.message : 'Fikk ikke kontakt med leverandøren'); }
+      finally { cache.delete(row.secret); }
+      await audit(user.id, 'integrasjon-styrt', null, { home: h.id, provider, value: body.value });
+      return { ok: true };
+    }
     const id = String(body.provider || '');
     need(Object.hasOwn(PROVIDERS, id), 400, 'Ukjent integrasjon');
     const fields = {};
@@ -107,7 +117,7 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
     const recent = (failed.get(user.id) || []).filter(t => now() - t < 600000);
     need(recent.length < 5, 429, 'For mange forsøk. Vent ti minutter.');
     let devices;
-    try { devices = await PROVIDERS[id].read(fields, fetchFn); }
+    try { devices = await PROVIDERS[id].read(fields, fetchFn, { connect }); }
     catch (e) { if (e.denied) failed.set(user.id, [...recent, now()]); need(false, 400, e.show ? e.message : 'Fikk ikke kontakt med leverandøren'); }
     const secret = await vault.seal(`${h.id}/${id}`, fields);
     await sql('insert into integrations(home_id,provider,secret) values($1,$2,$3) on conflict(home_id,provider) do update set secret=$3', [h.id, id, secret]);

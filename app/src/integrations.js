@@ -1,4 +1,4 @@
-// Andre integrasjoner: valgfritt, og hver bruker kobler til sin egen konto. Bare visning.
+// Andre integrasjoner: valgfritt, og hver bruker kobler til sin egen konto. Bare Plejd kan styres.
 import React, { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { api } from './api';
@@ -7,29 +7,49 @@ import { Button, Card, Confirm, Input, Row, T, Title } from './ui';
 
 // Feltene må stemme med server/integrations.js. secret = skjules når man skriver.
 const LIST = {
+  plejd: { name: 'Plejd (termostater)', control: true, fields: [['username', 'E-post hos Plejd'], ['password', 'Passord', true]], help: 'Anlegget må ha gatewayen GWY-01. Koblingen er ikke laget av Plejd og kan slutte å virke.' },
   zaptec: { name: 'Zaptec (elbillader)', fields: [['username', 'E-post hos Zaptec'], ['password', 'Passord', true]] },
   tibber: { name: 'Tibber (strøm)', fields: [['token', 'Tilgangstoken', true]], help: 'Tokenet lager du på developer.tibber.com.' },
   gardena: { name: 'Gardena (hage)', fields: [['clientId', 'Application key'], ['clientSecret', 'Application secret', true]], help: 'Nøklene lager du på developer.husqvarnagroup.cloud. Koble appen til Authentication API og GARDENA smart system API.' },
 };
 
+// Én enhet. Termostater som kan stilles får − og +, og må bekreftes før noe sendes.
+function Device({ url, provider, d, onDone }) {
+  const [value, setValue] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const shown = value ?? d.set?.value;
+  const step = n => setValue(Math.min(d.set.max, Math.max(d.set.min, shown + n)));
+  const send = async () => {
+    setBusy(true); setError('');
+    try { await api('POST', url + '/' + provider, { device: d.id, value: shown }); await onDone(); setValue(null); }
+    catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+  return (
+    <View>
+      <Row style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}><T>{d.name}</T><T mut>{d.text}</T></Row>
+      {!!d.set && <Row style={{ flexWrap: 'wrap' }}>
+        <Button label="−" a11y={'Senk ' + d.name} disabled={busy} onPress={() => step(-1)} />
+        <T>{shown} °C</T>
+        <Button label="+" a11y={'Øk ' + d.name} disabled={busy} onPress={() => step(1)} />
+        {value !== null && value !== d.set.value && <Confirm label={busy ? 'Sender …' : 'Sett ' + value + ' °C'} question={`Stille ${d.name} til ${value} °C?`} onYes={send} />}
+      </Row>}
+      {!!error && <T style={{ color: C.bad }}>{error}</T>}
+    </View>
+  );
+}
+
 // Det samme på forsiden, bare for hjem som har koblet til noe. Feil her skal ikke forstyrre varmen.
 export function IntegrationSummary({ home }) {
   const [items, setItems] = useState([]);
-  useEffect(() => {
-    let alive = true;
-    const load = () => api('GET', '/api/integrations/' + home.id).then(r => alive && setItems(r.items || [])).catch(() => {});
-    load(); const t = setInterval(load, 60000);
-    return () => { alive = false; clearInterval(t); };
-  }, [home.id]);
+  const load = useCallback(() => api('GET', '/api/integrations/' + home.id).then(r => setItems(r.items || [])).catch(() => {}), [home.id]);
+  useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
   return items.map(i => (
     <View key={i.provider}>
       <Title>{LIST[i.provider]?.name || i.provider}</Title>
       <Card>
         {!!i.error && <T mut>{i.error}</T>}
         {!i.error && !i.devices.length && <T mut>Fant ingen enheter på kontoen.</T>}
-        {i.devices.map(d => (
-          <Row key={d.id} style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}><T>{d.name}</T><T mut>{d.text}</T></Row>
-        ))}
+        {i.devices.map(d => <Device key={d.id} url={'/api/integrations/' + home.id} provider={i.provider} d={d} onDone={load} />)}
       </Card>
     </View>
   ));
@@ -64,9 +84,7 @@ export function Integrations({ home }) {
           <Title>{LIST[i.provider]?.name || i.provider}</Title>
           {!!i.error && <T style={{ color: C.bad }}>{i.error}</T>}
           {!i.error && !i.devices.length && <T mut>Fant ingen enheter på kontoen.</T>}
-          {i.devices.map(d => (
-            <Row key={d.id} style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}><T>{d.name}</T><T mut>{d.text}</T></Row>
-          ))}
+          {i.devices.map(d => <Device key={d.id} url={url} provider={i.provider} d={d} onDone={load} />)}
           <Confirm label="Koble fra" question="Fjerne tilkoblingen?" onYes={() => remove(i.provider)} />
         </Card>
       ))}
@@ -79,7 +97,7 @@ export function Integrations({ home }) {
           {LIST[pick].fields.map(([key, label, secret]) => (
             <Input key={pick + key} value={fields[key] || ''} onChangeText={v => setFields(f => ({ ...f, [key]: v }))} placeholder={label} secureTextEntry={!!secret} autoCapitalize="none" autoComplete="off" onSubmitEditing={connect} />
           ))}
-          <T mut>Innloggingen lagres kryptert og vises aldri igjen. SmartHeat Cube leser bare status, og styrer ingenting.</T>
+          <T mut>Innloggingen lagres kryptert og vises aldri igjen. {LIST[pick].control ? 'SmartHeat Cube endrer bare temperaturen når du bekrefter det.' : 'SmartHeat Cube leser bare status, og styrer ingenting.'}</T>
           <Button label={busy ? 'Kobler til …' : 'Koble til'} on disabled={busy || !ready} onPress={connect} />
         </>}
       </Card>
