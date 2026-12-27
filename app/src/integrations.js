@@ -1,4 +1,4 @@
-// Andre integrasjoner: valgfritt, og hver bruker kobler til sin egen konto. Bare Plejd kan styres.
+// Andre integrasjoner: valgfritt, og hver bruker kobler til sin egen konto. Plejd og Zaptec kan styres.
 import React, { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
@@ -9,7 +9,7 @@ import { Button, Card, Confirm, Input, Row, T, Title } from './ui';
 // Feltene må stemme med server/integrations.js. secret = skjules når man skriver.
 const LIST = {
   plejd: { name: 'Plejd (termostater)', control: true, fields: [['username', 'E-post hos Plejd'], ['password', 'Passord', true]], help: 'Anlegget må ha gatewayen GWY-01. Koblingen er ikke laget av Plejd og kan slutte å virke.' },
-  zaptec: { name: 'Zaptec (elbillader)', fields: [['username', 'E-post hos Zaptec'], ['password', 'Passord', true]] },
+  zaptec: { name: 'Zaptec (elbillader)', control: true, fields: [['username', 'E-post hos Zaptec'], ['password', 'Passord', true]] },
   tibber: { name: 'Tibber (strøm)', fields: [['token', 'Tilgangstoken', true]], help: 'Tokenet lager du på developer.tibber.com.' },
   gardena: { name: 'Gardena (hage)', fields: [['clientId', 'Application key'], ['clientSecret', 'Application secret', true]], help: 'Nøklene lager du på developer.husqvarnagroup.cloud. Koble appen til Authentication API og GARDENA smart system API.' },
 };
@@ -48,9 +48,9 @@ function Device({ url, provider, d, onDone }) {
   };
   const shown = value ?? d.set?.value;
   const step = n => setValue(Math.min(d.set.max, Math.max(d.set.min, shown + n)));
-  const send = async () => {
+  const send = async (next = shown) => {
     setBusy(true); setError('');
-    try { await api('POST', url + '/' + provider, { device: d.id, value: shown }); await onDone(); setValue(null); }
+    try { await api('POST', url + '/' + provider, { device: d.id, value: next }); await onDone(); setValue(null); }
     catch (e) { setError(e.message); }
     setBusy(false);
   };
@@ -61,8 +61,9 @@ function Device({ url, provider, d, onDone }) {
         <Button label="−" a11y={'Senk ' + d.name} disabled={busy} onPress={() => step(-1)} />
         <T>{shown} °C</T>
         <Button label="+" a11y={'Øk ' + d.name} disabled={busy} onPress={() => step(1)} />
-        {value !== null && value !== d.set.value && <Confirm label={busy ? 'Sender …' : 'Sett ' + value + ' °C'} question={`Stille ${d.name} til ${value} °C?`} onYes={send} />}
+        {value !== null && value !== d.set.value && <Confirm label={busy ? 'Sender …' : 'Sett ' + value + ' °C'} question={`Stille ${d.name} til ${value} °C?`} onYes={() => send()} />}
       </Row>}
+      {d.actions?.map(a => <Confirm key={a.value} label={busy ? 'Sender …' : a.label} question={`${a.label} på ${d.name}?`} onYes={() => send(a.value)} />)}
       {provider === 'plejd' && <Button label={rows ? 'Skjul historikk' : 'Vis historikk'} a11y={'Historikk for ' + d.name} onPress={history} />}
       {!!rows && <History rows={rows} />}
       {!!error && <T style={{ color: C.bad }}>{error}</T>}
@@ -129,7 +130,7 @@ export function Integrations({ home }) {
           {LIST[pick].fields.map(([key, label, secret]) => (
             <Input key={pick + key} value={fields[key] || ''} onChangeText={v => setFields(f => ({ ...f, [key]: v }))} placeholder={label} secureTextEntry={!!secret} autoCapitalize="none" autoComplete="off" onSubmitEditing={connect} />
           ))}
-          <T mut>Innloggingen lagres kryptert og vises aldri igjen. {LIST[pick].control ? 'SmartHeat Cube endrer bare temperaturen når du bekrefter det.' : 'SmartHeat Cube leser bare status, og styrer ingenting.'}</T>
+          <T mut>Innloggingen lagres kryptert og vises aldri igjen. {LIST[pick].control ? 'SmartHeat Cube endrer bare noe når du bekrefter det.' : 'SmartHeat Cube leser bare status, og styrer ingenting.'}</T>
           <Button label={busy ? 'Kobler til …' : 'Koble til'} on disabled={busy || !ready} onPress={connect} />
         </>}
       </Card>

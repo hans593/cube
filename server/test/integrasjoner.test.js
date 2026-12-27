@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { createApp } from '../app.js';
-import { createVault } from '../integrations.js';
+import { createVault, PROVIDERS } from '../integrations.js';
 
 const res = (b, s = 200) => new Response(JSON.stringify(b), { status: s });
 const zaptec = async (url, o) => {
@@ -56,4 +56,14 @@ test('integrasjoner: bare eieren, kryptert lagring og kun lesing', async () => {
   assert.equal((await call('kari', 'POST', url, login('riktig'))).status, 429);
   assert.equal((await call('kari', 'DELETE', url + '/zaptec')).status, 200);
   assert.deepEqual((await call('kari', 'GET', url)).body.items, []);
+});
+
+test('Zaptec: pause sendes bare når laderen lader', async () => {
+  const sent = [], login = { username: 'a', password: 'riktig' };
+  const spy = async (url, o) => (url.includes('sendCommand') ? (sent.push(url.split('/').pop()), res({})) : zaptec(url, o));
+  assert.equal((await PROVIDERS.zaptec.read(login, spy))[0].actions[0].value, 'pause');
+  await PROVIDERS.zaptec.control(login, spy, {}, 'c1', 'pause');
+  await assert.rejects(PROVIDERS.zaptec.control(login, spy, {}, 'c1', 'resume'), /endret status/);
+  await assert.rejects(PROVIDERS.zaptec.control(login, spy, {}, 'annen', 'pause'), /Fant ikke/);
+  assert.deepEqual(sent, ['506']);
 });

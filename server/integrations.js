@@ -1,5 +1,5 @@
 // Valgfrie integrasjoner: brukeren kobler sin egen konto hos en leverandør til et hjem.
-// Bare lesing, unntatt der leverandøren har «control» (Plejd-termostater).
+// Bare lesing, unntatt der leverandøren har «control» (Plejd-termostater og Zaptec-lader).
 // Pålogging lagres kryptert (AES-256-GCM) og sendes aldri tilbake til appen.
 // Hver leverandør gir en liste med { id, name, text }, så appen kan vise alle på samme måte.
 import * as plejd from './plejd.js';
@@ -18,17 +18,35 @@ async function json(fetchFn, who, url, options = {}) {
 
 const ZAPTEC = 'https://api.zaptec.com';
 const MODES = { 1: 'Ledig', 2: 'Venter på bil', 3: 'Lader', 5: 'Ferdig ladet' };
-async function zaptec({ username, password }, fetchFn) {
+async function zaptecLogin({ username, password }, fetchFn) {
   const { access_token } = await json(fetchFn, 'Zaptec', ZAPTEC + '/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'password', username, password }).toString() });
-  const headers = { authorization: 'Bearer ' + access_token };
+  return { authorization: 'Bearer ' + access_token };
+}
+const zaptecState = async (fetchFn, headers, id) => Object.fromEntries((await json(fetchFn, 'Zaptec', `${ZAPTEC}/api/chargers/${encodeURIComponent(id)}/state`, { headers })).map(x => [x.StateId, x.ValueAsString]));
+// Pause bare mens den lader, fortsett bare når den er satt på pause (ellers avviser Zaptec kommandoen).
+const zaptecAction = s => (Number(s[-2] ?? 1) === 0 ? null : Number(s[710]) === 3 ? { value: 'pause', label: 'Pause lading', command: 506 }
+  : Number(s[710]) === 5 && Number(s[718]) === 1 ? { value: 'resume', label: 'Fortsett lading', command: 507 } : null);
+
+async function zaptecControl(fields, fetchFn, _opts, id, value) {
+  const headers = await zaptecLogin(fields, fetchFn);
+  const list = (await json(fetchFn, 'Zaptec', ZAPTEC + '/api/chargers', { headers })).Data || [];
+  if (!list.some(c => c.Id === id)) throw fail('Fant ikke laderen');
+  const action = zaptecAction(await zaptecState(fetchFn, headers, id));
+  if (action?.value !== value) throw fail('Laderen har endret status. Se på den og prøv igjen.');
+  const r = await fetchFn(`${ZAPTEC}/api/chargers/${encodeURIComponent(id)}/sendCommand/${action.command}`, { method: 'POST', headers, signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw fail(r.status === 403 ? 'Kontoen har ikke lov til å styre denne laderen' : `Zaptec godtok ikke kommandoen (feil ${r.status})`);
+}
+
+async function zaptec(fields, fetchFn) {
+  const headers = await zaptecLogin(fields, fetchFn);
   const list = ((await json(fetchFn, 'Zaptec', ZAPTEC + '/api/chargers', { headers })).Data || []).slice(0, 10);
   return Promise.all(list.map(async c => {
-    const s = Object.fromEntries((await json(fetchFn, 'Zaptec', `${ZAPTEC}/api/chargers/${encodeURIComponent(c.Id)}/state`, { headers })).map(x => [x.StateId, x.ValueAsString]));
+    const s = await zaptecState(fetchFn, headers, c.Id), action = zaptecAction(s);
     const mode = Number(s[710]);
     const text = has(s[-2]) && Number(s[-2]) === 0 ? 'Frakoblet'
       : [MODES[mode] || 'Ukjent status', has(s[513]) && nf(s[513] / 1000) + ' kW', mode === 3 && has(s[553]) && nf(s[553]) + ' kWh'].filter(Boolean).join(' · ');
-    return { id: c.Id, name: c.Name || c.DeviceId || 'Lader', text };
+    return { id: c.Id, name: c.Name || c.DeviceId || 'Lader', text, ...(action && { actions: [{ value: action.value, label: action.label }] }) };
   }));
 }
 
@@ -72,7 +90,7 @@ async function gardena({ clientId, clientSecret }, fetchFn) {
 
 // ttl: hvor lenge et svar gjenbrukes. Gardena har en streng kvote per konto.
 export const PROVIDERS = {
-  zaptec: { fields: ['username', 'password'], ttl: 60000, read: zaptec },
+  zaptec: { fields: ['username', 'password'], ttl: 60000, read: zaptec, control: zaptecControl },
   tibber: { fields: ['token'], ttl: 300000, read: tibber },
   gardena: { fields: ['clientId', 'clientSecret'], ttl: 900000, read: gardena },
   plejd: { fields: ['username', 'password'], ttl: 300000, read: plejd.read, control: plejd.setTemperature },
