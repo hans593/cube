@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { C, KINDS, MAX, MIN } from './theme';
 import { api } from './api';
+import { sceneFor } from './scene';
 import { Add, Button, Card, Confirm, Input, Row, T, Title } from './ui';
 
 const enc = encodeURIComponent;
@@ -220,7 +221,7 @@ export function Plan({ d, run }) {
 function Place({ home, run }) {
   const [q, setQ] = useState(''), [hits, setHits] = useState([]), [note, setNote] = useState('');
   const save = async (lat, lon, label) => {
-    if ((await run('PATCH', '/api/homes/' + home.id, { lat, lon })) !== false) { setHits([]); setQ(''); setNote('Lagret: ' + label); }
+    if ((await run('PATCH', '/api/homes/' + home.id, { lat, lon, scene: await sceneFor(lat, lon) })) !== false) { setHits([]); setQ(''); setNote('Lagret: ' + label); }
   };
   const search = async () => {
     if (!q.trim()) return;
@@ -261,6 +262,13 @@ export function Settings({ home, run, isDemo, onSignOut }) {
         </Card>
       )}
       {home && <Place key={home.id} home={home} run={run} />}
+      {home && (
+        <Card>
+          <T>Tegning øverst på Hjem</T>
+          <T mut>Velges ut fra adressen når du lagrer den. Du kan også velge selv.</T>
+          <Row>{[['fjell', 'Fjell'], ['by', 'By'], ['vann', 'Vann']].map(([k, l]) => <Button key={k} label={l} on={(home.scene || 'fjell') === k} onPress={() => run('PATCH', '/api/homes/' + home.id, { scene: k })} />)}</Row>
+        </Card>
+      )}
       {home && (
         <Card key={'slett' + home.id}>
           <T>Slett {home.name}</T>

@@ -37,7 +37,7 @@ export async function demo(method, path, body = {}) {
   if (a === 'me') return { email: 'demo', admin: true };
   if (a === 'homes' && method === 'GET') return copy({ homes: db.homes });
   if (a === 'homes' && method === 'POST') { db.homes.push({ id: ++n, name: body.name, mine: true, admin_access: true, rooms: [], hubs: [], devices: [] }); return { id: n }; }
-  if (a === 'homes' && method === 'PATCH') Object.assign(home(b), body.adminAccess === undefined ? { lat: body.lat, lon: body.lon } : { admin_access: body.adminAccess });
+  if (a === 'homes' && method === 'PATCH') Object.assign(home(b), body.adminAccess !== undefined ? { admin_access: body.adminAccess } : body.lat === undefined ? { scene: body.scene } : { lat: body.lat, lon: body.lon, ...(body.scene && { scene: body.scene }) });
   if (a === 'homes' && method === 'DELETE') db.homes = db.homes.filter(h => h.id !== Number(b));
   if (a === 'rooms' && method === 'POST') home(body.homeId).rooms.push({ id: ++n, name: body.name });
   if (a === 'rooms' && method === 'DELETE') for (const h of db.homes) { h.rooms = h.rooms.filter(r => r.id !== Number(b)); h.devices.forEach(x => { if (x.roomId === Number(b)) x.roomId = null; }); }

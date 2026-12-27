@@ -12,6 +12,64 @@ export function Icon({ name, size=22, color=C.fg }) {
   </Svg>;
 }
 
+// Velger tegning for boligen. Uten valg vises fjellet.
+export function Scene({ name }) {
+  return name === 'by' ? <City /> : name === 'vann' ? <Water /> : <Mountains />;
+}
+
+const Frame = ({ children }) => (
+  <View style={StyleSheet.absoluteFill} pointerEvents="none">
+    <Svg width="100%" height="100%" viewBox="0 0 390 228" preserveAspectRatio="none" accessible={false}>
+      <Rect width="390" height="228" fill="#143F32"/>
+      {children}
+    </Svg>
+  </View>
+);
+const windows = (x, y, cols, rows, lit) => Array.from({ length: cols * rows }, (_, i) =>
+  <Rect key={x + '-' + i} x={x + (i % cols) * 9} y={y + Math.floor(i / cols) * 11} width="4" height="6" fill={lit.includes(i) ? '#FFD991' : '#2E5A47'}/>);
+
+function City() {
+  return (
+    <Frame>
+      <Circle cx="293" cy="62" r="15" fill="#FFF3CB"/>
+      <G fill="#41745E"><Rect x="150" y="128" width="34" height="80"/><Rect x="226" y="108" width="28" height="100"/><Rect x="300" y="120" width="40" height="90"/><Rect x="96" y="146" width="30" height="60"/></G>
+      <G fill="#68917A"><Rect x="0" y="152" width="44" height="60"/><Rect x="178" y="142" width="52" height="66"/><Rect x="350" y="138" width="40" height="70"/></G>
+      <G fill="#223D33">
+        <Path d="M40 140L62 122 84 140V200H40Z"/><Rect x="116" y="158" width="46" height="45"/><Path d="M205 160L229 141 253 160V200H205Z"/>
+        <Rect x="262" y="132" width="38" height="70"/><Rect x="312" y="164" width="52" height="40"/></G>
+      <Path d="M40 140L62 122 84 140 79 141 62 128 45 141ZM205 160L229 141 253 160 247 161 229 147 211 161Z" fill="#F4F4E3"/>
+      {windows(48, 150, 4, 4, [1, 6, 8, 15])}{windows(122, 165, 4, 3, [2, 5, 9])}{windows(214, 168, 4, 2, [0, 6])}{windows(268, 140, 3, 5, [1, 5, 9, 13])}{windows(320, 172, 5, 2, [2, 7, 8])}
+      <Path d="M0 196Q110 186 200 199T390 190V228H0Z" fill="#ABC8B4"/>
+      <Path d="M0 205Q130 222 240 208T390 204V228H0Z" fill="#E0ECDA"/>
+      {[[24,196,.55],[100,199,.45],[186,203,.6],[376,195,.7]].map(([x,y,k]) =>
+        <Path key={x} transform={'translate('+x+' '+y+') scale('+k+')'} fill="#173E31" d="M0 -55L10 -31 6 -33 14 -17 8 -20 17 -4 2 -5 2 0H-2V-5L-17 -4 -8 -20 -14 -17 -6 -33 -10 -31Z"/>)}
+    </Frame>
+  );
+}
+
+function Water() {
+  return (
+    <Frame>
+      <Circle cx="293" cy="82" r="15" fill="#FFF3CB"/>
+      <Path d="M0 150L70 122 130 141 196 118 250 146 318 112 390 140V165H0Z" fill="#68917A"/>
+      <Path d="M0 156Q80 138 160 154T320 146L390 150V165H0Z" fill="#41745E"/>
+      <Rect y="160" width="390" height="68" fill="#9BBFB4"/>
+      <G stroke="#FFF3CB" strokeWidth="3" strokeLinecap="round"><Path d="M279 168h28M285 176h18M275 186h16M296 186h14M287 198h12"/></G>
+      <G stroke="#E0ECDA" strokeWidth="2" strokeLinecap="round"><Path d="M40 178h34M110 194h46M190 172h24M222 208h40M334 196h30M20 210h28"/></G>
+      <Path d="M300 160Q340 148 390 152V181Q345 178 300 160Z" fill="#ABC8B4"/>
+      <G fill="#223D33"><Rect x="322" y="143" width="42" height="18"/><Path d="M313 146L332 132H356L373 146Z"/></G>
+      <Path d="M314 143L332 129H356L371 141 354 135H334L319 146Z" fill="#F4F4E3"/>
+      <Rect x="330" y="148" width="7" height="8" fill="#FFD991"/><Rect x="347" y="148" width="10" height="8" fill="#FFD991"/>
+      <Path d="M292 166H320V170H292Z" fill="#223D33"/>
+      <Path d="M118 176H170L160 188H128Z" fill="#223D33"/><Path d="M142 130V173H116Z" fill="#F4F4E3"/><Path d="M146 138L167 173H146Z" fill="#E0ECDA"/>
+      {[[18,162,.8],[34,160,.55],[376,158,.9]].map(([x,y,k]) =>
+        <Path key={x} transform={'translate('+x+' '+y+') scale('+k+')'} fill="#173E31" d="M0 -55L10 -31 6 -33 14 -17 8 -20 17 -4 2 -5 2 0H-2V-5L-17 -4 -8 -20 -14 -17 -6 -33 -10 -31Z"/>)}
+      <Path d="M0 160Q30 156 62 164Q28 172 0 172Z" fill="#ABC8B4"/>
+      <Path d="M0 216Q120 204 220 220T390 214V228H0Z" fill="#E0ECDA"/>
+    </Frame>
+  );
+}
+
 export function Mountains() {
   return <View style={StyleSheet.absoluteFill} pointerEvents="none">
     <Svg width="100%" height="100%" viewBox="0 0 390 228" preserveAspectRatio="none" accessible={false}>

@@ -82,6 +82,8 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
       const h = await home(user, b);
       need(h.owner === user.id, 403, 'Bare eieren kan endre hjemmet');
       if (body.adminAccess !== undefined) await sql('update homes set admin_access=$2 where id=$1', [h.id, !!body.adminAccess]);
+      // Tegningen øverst på Hjem-siden.
+      if (body.scene !== undefined) await sql('update homes set scene=$2 where id=$1', [h.id, ['fjell', 'by', 'vann'].includes(body.scene) ? body.scene : null]);
       if (body.lat !== undefined) {
         need(Math.abs(body.lat) <= 90 && Math.abs(body.lon) <= 180, 400, 'Ugyldig posisjon');
         // Avrundet til ca. 1 km: nok til utetemperatur.

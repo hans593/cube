@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { C, KINDS, MAX, MIN } from './theme';
-import { Icon, Mountains } from './art';
+import { Icon, Scene } from './art';
 import { Controls, Plan } from './screens';
 import { Add, Button, Card, Confirm, Input, Row, T, Title } from './ui';
 
@@ -59,7 +59,7 @@ function Hero({ home, demo, choose }) {
   const net = !home ? '' : !hubs.length ? 'Ingen hub' : up === hubs.length ? '● På nett' : up ? '● Delvis på nett' : '○ Frakoblet';
   return (
     <View style={s.hero}>
-      <Mountains />
+      <Scene name={home?.scene} />
       <Brand right={demo ? 'Demo · ingenting lagres' : net} />
       <Pressable accessibilityRole="button" accessibilityLabel={home ? 'Velg bolig, nå ' + home.name : 'Legg til bolig'} onPress={choose} style={s.homeName}>
         <Text style={{ color: '#FFFFFF', fontSize: 31, fontWeight: '700', flexShrink: 1 }} numberOfLines={2}>{home ? home.name : 'Velkommen'}</Text>
