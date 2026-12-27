@@ -138,6 +138,7 @@ async function main() {
   // Tilleggene skal aldri kunne stoppe Zigbee-styringen.
   const adapters = {};
   try { const { createTuya } = await import('./tuya.js'); adapters.tuya = await createTuya({ file: path.join(dir, 'tuya.json') }); } catch (e) { console.log('Tuya: ' + e.message); }
+  try { (await import('./zwave.js')).prepareZwave({ dir }); } catch (e) { console.log('Z-Wave: ' + e.message); }
   const zw = path.join(dir, 'zwave.json');
   if (fs.existsSync(zw)) try { const { createZwave } = await import('./zwave.js'); adapters.zwave = await createZwave({ config: JSON.parse(fs.readFileSync(zw, 'utf8')) }); } catch (e) { console.log('Z-Wave: ' + e.message); }
   const agent = await createAgent({ config, mqtt, installUpdate, adapters });

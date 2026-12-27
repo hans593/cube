@@ -1,6 +1,10 @@
 // Z-Wave med brikken i huben (/dev/ttyS1, fastvaren fra fabrikken). IKKE testet mot ekte utstyr.
 // Denne fila flasher aldri radioen: brikken kan ikke repareres hvis det går galt.
 // Slås på med «cube-zwave» på huben, som lager /etc/cube/zwave.json med egne nøkler.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
 const SETPOINT = { commandClass: 67, property: 'setpoint', propertyKey: 1 }; // Thermostat Setpoint, Heating
 const TEMP = { commandClass: 49, property: 'Air temperature' };
 const BATTERY = { commandClass: 128, property: 'level' };
@@ -11,6 +15,25 @@ export function zwaveSummary(node) {
   return { ieee: 'zwave:' + node.id, protocol: 'zwave', vendor: node.deviceConfig?.manufacturer, model: node.deviceConfig?.label,
     kind: setpoint !== undefined ? 'termostat' : node.isRoutingEndDevice === false && !node.isSleeping && temp === undefined ? 'repeater' : 'annet',
     state: { temp, setpoint, battery: get(BATTERY) } };
+}
+
+// Gjør en hub som allerede er satt opp klar for Z-Wave, så det kan sendes som fjernoppdatering:
+// lager egne nøkler og gir brikken strøm fra neste omstart. Selve brikken flashes aldri.
+export function prepareZwave({ dir, envFile = '/boot/armbianEnv.txt', port = '/dev/ttyS1', log = console.log }) {
+  const file = path.join(dir, 'zwave.json');
+  if (!fs.existsSync(envFile)) return;
+  const env = fs.readFileSync(envFile, 'utf8');
+  if (!/^overlays=.*zgm130s-power-on/m.test(env) && /^overlays=/m.test(env)) {
+    // Skrives til en ny fil og byttes inn, så oppstartsfila aldri blir halvskrevet.
+    fs.writeFileSync(envFile + '.cube', env.replace(/^overlays=.*$/m, '$& zgm130s-power-on'));
+    fs.renameSync(envFile + '.cube', envFile);
+    log('Z-Wave: brikken får strøm etter neste omstart');
+  }
+  if (!fs.existsSync(file) && fs.existsSync(port)) {
+    const k = () => crypto.randomBytes(16).toString('hex');
+    const securityKeys = { S2_Unauthenticated: k(), S2_Authenticated: k(), S2_AccessControl: k(), S0_Legacy: k() };
+    fs.writeFileSync(file, JSON.stringify({ port, securityKeys }) + '\n', { mode: 0o600 });
+  }
 }
 
 export async function createZwave({ config, log = console.log, lib }) {
