@@ -8,6 +8,8 @@ const enc = encodeURIComponent;
 const devPath = d => `/api/devices/${enc(d.hubId)}/${enc(d.ieee)}`;
 const num = v => (typeof v === 'number' ? v.toLocaleString('nb-NO', { maximumFractionDigits: 1 }) : '–');
 
+const num2 = v => Number(v).toFixed(2);
+
 export function Device({ d, home, run }) {
   const [edit, setEdit] = useState(false), [all, setAll] = useState(false);
   const [name, setName] = useState(d.name);
@@ -288,15 +290,40 @@ export function AddScreen({ home, run }) {
   );
 }
 
-export function Settings({ home, run, isDemo, onSignOut }) {
-  const [geo, setGeo] = useState('');
-  const locate = () => {
-    if (!globalThis.navigator?.geolocation) return setGeo('Posisjon er ikke tilgjengelig her.');
-    setGeo('Henter …');
-    navigator.geolocation.getCurrentPosition(
-      async p => setGeo((await run('PATCH', '/api/homes/' + home.id, { lat: p.coords.latitude, lon: p.coords.longitude })) === false ? '' : 'Lagret.'),
-      () => setGeo('Fikk ikke posisjon. Tillat posisjon i nettleseren.'));
+// Posisjonen hører til stedet: søk opp adressen (Kartverket), eller bruk der du er hvis du står der.
+function Place({ home, run }) {
+  const [q, setQ] = useState(''), [hits, setHits] = useState([]), [note, setNote] = useState('');
+  const save = async (lat, lon, label) => {
+    if ((await run('PATCH', '/api/homes/' + home.id, { lat, lon })) !== false) { setHits([]); setQ(''); setNote('Lagret: ' + label); }
   };
+  const search = async () => {
+    if (!q.trim()) return;
+    setNote('Søker …'); setHits([]);
+    try {
+      const r = await fetch('https://ws.geonorge.no/adresser/v1/sok?fuzzy=true&treffPerSide=6&sok=' + enc(q.trim()));
+      if (!r.ok) throw new Error();
+      const found = ((await r.json()).adresser || []).filter(a => a.representasjonspunkt);
+      setHits(found); setNote(found.length ? 'Velg riktig adresse:' : 'Fant ingen adresse.');
+    } catch { setNote('Adressesøket svarte ikke.'); }
+  };
+  const here = () => {
+    if (!globalThis.navigator?.geolocation) return setNote('Posisjon er ikke tilgjengelig her.');
+    setNote('Henter …');
+    navigator.geolocation.getCurrentPosition(p => save(p.coords.latitude, p.coords.longitude, 'der du er nå'), () => setNote('Fikk ikke posisjon. Tillat posisjon i nettleseren.'));
+  };
+  return (
+    <Card>
+      <T>Hvor ligger {home.name}?</T>
+      <T mut>{home.lat != null ? `Lagret posisjon: ${num2(home.lat)}, ${num2(home.lon)}` : 'Ikke satt. Brukes til utetemperatur og forvarming.'}</T>
+      <Row><View style={{ flex: 1 }}><Input value={q} onChangeText={setQ} onSubmitEditing={search} placeholder="Gateadresse og sted" accessibilityLabel="Adresse" /></View><Button label="Søk" onPress={search} /></Row>
+      {!!note && <T mut>{note}</T>}
+      {hits.map((a, i) => <Button key={i} label={`${a.adressetekst}, ${a.postnummer} ${a.poststed}`} onPress={() => save(a.representasjonspunkt.lat, a.representasjonspunkt.lon, a.adressetekst)} />)}
+      <Button label="Jeg er på stedet nå, bruk posisjonen min" onPress={here} />
+    </Card>
+  );
+}
+
+export function Settings({ home, run, isDemo, onSignOut }) {
   return (
     <View>
       <Title>Hjem</Title>
@@ -308,14 +335,7 @@ export function Settings({ home, run, isDemo, onSignOut }) {
           <Row><Button label="På" on={home.admin_access} onPress={() => run('PATCH', '/api/homes/' + home.id, { adminAccess: true })} /><Button label="Av" on={!home.admin_access} onPress={() => run('PATCH', '/api/homes/' + home.id, { adminAccess: false })} /></Row>
         </Card>
       )}
-      {home && (
-        <Card>
-          <T>Utetemperatur</T>
-          <T mut>{home.lat != null ? 'Posisjon er lagret.' : 'Brukes til forvarming. Posisjonen avrundes til ca. 1 km.'}</T>
-          <Button label="Bruk posisjonen min" onPress={locate} />
-          {!!geo && <T mut>{geo}</T>}
-        </Card>
-      )}
+      {home && <Place key={home.id} home={home} run={run} />}
       {home?.hubs.map(h => <Card key={h.id}><T>{h.id}</T><T mut>Versjon {h.version || '–'}</T><Confirm label="Fjern huben" question="Fjerne hub og måledata?" onYes={() => run('DELETE', '/api/hubs/' + enc(h.id))} /></Card>)}
       {!isDemo && <Button label="Logg ut" onPress={onSignOut} />}
     </View>
