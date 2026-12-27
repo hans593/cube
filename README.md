@@ -82,3 +82,10 @@ Sikkerhetskopi, nettverksinnstillinger, utvidelser og konvertere kan ikke nås h
 ## Server på Supabase
 
 Prosjekt «cube». Funksjonen `api` bygges fra `server/supabase.js` til `supabase/functions/api/index.js` (se esbuild-linjen i commit-historikken), og databasen står i `supabase/migrations/`.
+
+## Ferdig bilde til nye huber
+
+I Ubuntu (WSL), fra repoet: `sudo bash image/build.sh <armbian.img> <cube-ezsp-ncp.gbl> <ut.img>`.
+Huben lager egen ID, flasher Zigbee-radioen og registrerer seg ved første oppstart.
+Bildet inneholder registreringsnøkkelen og root-passordet, så det skal aldri legges i git eller deles åpent.
+Ny registreringsnøkkel betyr nytt bilde.

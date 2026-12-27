@@ -1,0 +1,12 @@
+[Unit]
+Description=Cube første oppstart
+After=local-fs.target
+Before=zigbee2mqtt.service cube-agent.service
+ConditionPathExists=!/var/lib/cube-firstboot.done
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/cube/radio/firstboot.sh
+TimeoutStartSec=600
+[Install]
+WantedBy=multi-user.target

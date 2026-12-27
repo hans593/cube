@@ -5,6 +5,8 @@ set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Kjør som root"; exit 1; }
 grep -q 'cube' /etc/hostname /proc/device-tree/model 2>/dev/null || { echo "Dette ser ikke ut som en Cube-hub. Avbryter."; exit 1; }
 here=$(cd "$(dirname "$0")" && pwd)
+# CUBE_IMAGE=1: bygger inn i et bilde (image/build.sh). Det som hører til den enkelte huben gjøres ved første oppstart.
+image=${CUBE_IMAGE:-}
 
 echo "== Radio: slå på strøm til Zigbee-brikken"
 env=/boot/armbianEnv.txt
@@ -28,33 +30,11 @@ if [ ! -d $z ]; then
   (cd $z && export COREPACK_ENABLE_DOWNLOAD_PROMPT=0 && corepack enable && pnpm install --frozen-lockfile && pnpm run build)
 fi
 port=$(ls /dev/serial/by-id/*CP2102N* 2>/dev/null | head -1 || true)
-if [ ! -f $z/data/configuration.yaml ]; then
+if [ -n "$image" ]; then
+  :
+elif [ ! -f $z/data/configuration.yaml ]; then
   if [ -z "$port" ]; then echo "Fant ikke Zigbee-porten. Start huben på nytt og kjør skriptet igjen."; exit 1; fi
-  mkdir -p $z/data
-  cat > $z/data/configuration.yaml <<YAML
-version: 5
-homeassistant:
-  enabled: false
-frontend:
-  enabled: true
-  port: 8080
-  host: 127.0.0.1
-device_options:
-  retain: true
-mqtt:
-  base_topic: zigbee2mqtt
-  server: mqtt://localhost
-serial:
-  port: $port
-  adapter: ember
-  baudrate: 115200
-  rtscts: true
-advanced:
-  network_key: GENERATE
-  pan_id: GENERATE
-  ext_pan_id: GENERATE
-  last_seen: ISO_8601
-YAML
+  sh "$here/z2m-config.sh" "$port"
 else
   # Gammel installasjon hadde åpen nettside uten passord. Lukk den til selve huben.
   (cd $z && node -e '
@@ -85,7 +65,7 @@ install -m 755 "$here/cube-claim" /usr/local/bin/cube-claim
 install -m 755 "$here/cube-zwave" /usr/local/bin/cube-zwave
 [ -f "$here/release.pub" ] && install -m 644 "$here/release.pub" /etc/cube/release.pub
 
-if [ ! -f /etc/cube/agent.json ]; then
+if [ -z "$image" ] && [ ! -f /etc/cube/agent.json ]; then
   read -rp "Serveradresse (https://...): " server
   read -rsp "Registreringsnøkkel (vises ikke): " enroll; echo
   id="CUBE-$(openssl rand -hex 2 | tr a-f A-F)-$(openssl rand -hex 2 | tr a-f A-F)"
@@ -112,8 +92,9 @@ RestartSec=10
 WantedBy=multi-user.target
 UNIT
 cp "$here/cube-agent.service" /etc/systemd/system/
-systemctl daemon-reload
+[ -n "$image" ] || systemctl daemon-reload
 systemctl enable mosquitto zigbee2mqtt cube-agent
+if [ -n "$image" ]; then echo "Ferdig installert i bildet."; exit 0; fi
 if [ -z "${reboot_needed:-}" ]; then systemctl restart mosquitto zigbee2mqtt cube-agent; fi
 
 echo
