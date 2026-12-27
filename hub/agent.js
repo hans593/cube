@@ -55,11 +55,22 @@ export async function createAgent({ config, mqtt, fetchFn = fetch, log = console
   }
   const empty = () => listed && !devices.size && extra.every(a => a.prefix !== 'tuya:' || !a.list().length);
   const base = config.baseTopic || 'zigbee2mqtt';
+  // Egne oversettelser for enheter Zigbee2MQTT ikke kjenner ennå. Sendes inn når Zigbee2MQTT er oppe.
+  const convDir = new URL('./converters/', import.meta.url);
+  let convSent = false;
+  const sendConverters = async () => {
+    if (convSent || !fs.existsSync(convDir)) return;
+    convSent = true;
+    for (const name of fs.readdirSync(convDir).filter(f => f.endsWith('.mjs')))
+      await mqtt.publishAsync(base + '/bridge/request/converter/save', JSON.stringify({ name, code: fs.readFileSync(new URL(name, convDir), 'utf8') }));
+  };
   mqtt.on('message', (topic, payload) => {
     if (!topic.startsWith(base + '/')) return;
     const rest = topic.slice(base.length + 1);
     let data; try { data = JSON.parse(payload.toString()); } catch { data = undefined; }
     // Siste meldinger til MQTT-vinduet i appen. Sikkerhetskopier tas aldri med.
+    if (rest === 'bridge/info' && data) sendConverters().catch(e => log('Oversettelser: ' + e.message));
+    if (rest === 'bridge/response/converter/save' && data?.status === 'error') log('Oversettelse: ' + data.error);
     if (rest === 'bridge/info' && data) info = redact({ version: data.version, coordinator: data.coordinator?.type, revision: data.coordinator?.meta?.revision, channel: data.network?.channel, pan: data.network?.pan_id, permit_join: data.permit_join, log_level: data.log_level });
     if (rest === 'bridge/response/networkmap' && data?.status === 'ok') { map = { t: Date.now(), links: links(data.data) }; return; }
     if (!/^bridge\/(devices|info|groups|definitions|converters|extensions)$|backup/.test(rest)) {
