@@ -44,10 +44,10 @@ export default function App() {
   const tabs = [['rom', 'Rom'], ['legg', 'Legg til'], ['innst', 'Innstillinger'], ...(me?.admin ? [['admin', 'Admin']] : [])];
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: C.bg, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
-      <StatusBar barStyle="light-content" />
+      <StatusBar barStyle="dark-content" />
       <View style={{ flex: 1, width: '100%', maxWidth: 640, alignSelf: 'center' }}>
         <Row style={{ padding: 14, justifyContent: 'space-between' }}>
-          <Row style={{ gap: 10 }}><Logo /><Text style={{ color: C.fg, fontSize: 20, fontWeight: '700' }}>Cube</Text></Row>
+          <Row style={{ gap: 10 }}><Logo /><Text style={{ color: C.mut, fontSize: 18, fontWeight: '600' }}>Cube</Text></Row>
           <T mut>{isDemo ? 'Demo · ingenting lagres' : home?.outdoor != null ? `Ute ${Math.round(home.outdoor)}°` : ''}</T>
         </Row>
         <ScrollView contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 30 }} keyboardShouldPersistTaps="handled">
@@ -62,8 +62,8 @@ export default function App() {
             {tab === 'admin' && me?.admin && <Admin data={overview} run={run} onKey={() => api('POST', '/api/admin/enroll-key').catch(e => (setError(e.message), null))} />}
           </>}
         </ScrollView>
-        {signedIn && <Row style={{ justifyContent: 'space-around', margin: 10, padding: 6, borderRadius: 24, borderWidth: 1, borderColor: '#ffffff14', backgroundColor: '#101614' }}>
-          {tabs.map(([k, l]) => <Pressable key={k} accessibilityRole="tab" onPress={() => setTab(k)} style={{ paddingVertical: 10, paddingHorizontal: 12, borderRadius: 18, backgroundColor: tab === k ? '#ffffff14' : 'transparent' }}><Text style={{ color: tab === k ? C.blue : C.mut, fontSize: 13, fontWeight: '600' }}>{l}</Text></Pressable>)}
+        {signedIn && <Row style={{ justifyContent: 'space-around', margin: 10, padding: 6, borderRadius: 24, borderWidth: 1, borderColor: C.line, backgroundColor: C.card }}>
+          {tabs.map(([k, l]) => <Pressable key={k} accessibilityRole="tab" onPress={() => setTab(k)} style={{ paddingVertical: 10, paddingHorizontal: 12, borderRadius: 18, backgroundColor: tab === k ? C.lime : 'transparent' }}><Text style={{ color: tab === k ? C.fg : C.mut, fontSize: 13, fontWeight: '600' }}>{l}</Text></Pressable>)}
         </Row>}
       </View>
     </SafeAreaView>
