@@ -4,7 +4,7 @@ const dev = (ieee, name, kind, roomId, state, model) => ({ ieee, hubId: 'CUBE-DE
 const db = {
   homes: [{ id: 1, name: 'Demohjem', mine: true, admin_access: true, outdoor: -3,
     rooms: [{ id: 1, name: 'Stue' }, { id: 2, name: 'Bad' }],
-    hubs: [{ id: 'CUBE-DEMO-0001', online: true, version: '0.1.0', features: ['tuya', 'zwave'] }],
+    hubs: [{ id: 'CUBE-DEMO-0001', online: true, version: '0.1.0', features: ['mqtt', 'tuya', 'zwave'] }],
     devices: [
       dev('d1', 'Gulv stue', 'termostat', 1, { temp: 20.8, setpoint: 21.5, heating: true, battery: 100 }, 'EONE'),
       dev('d2', 'Gulv bad', 'termostat', 2, { temp: 23.9, setpoint: 24, heating: false, battery: 72 }, 'EONE'),
@@ -13,6 +13,13 @@ const db = {
     ] }],
   releases: [{ version: '0.1.0' }], log: [],
 };
+db.homes[0].devices[0].controls = [
+  { p: 'system_mode', name: 'System mode', type: 'enum', access: 7, values: ['off', 'heat'] },
+  { p: 'local_temperature_calibration', name: 'Local temperature calibration', type: 'numeric', access: 7, min: -5, max: 5, step: 0.5, unit: '°C', cat: 'config' },
+  { p: 'child_lock', name: 'Child lock', type: 'binary', access: 7, on: 'LOCK', off: 'UNLOCK', cat: 'config' },
+  { p: 'local_temperature', name: 'Local temperature', type: 'numeric', access: 5, unit: '°C' },
+];
+db.homes[0].devices[0].state.values = { system_mode: 'heat', local_temperature_calibration: 0, child_lock: 'UNLOCK', local_temperature: 20.8, linkquality: 140 };
 const fail = m => { throw new Error(m); };
 export async function demo(method, path, body = {}) {
   const p = path.split('/').filter(Boolean).slice(1), [a, b, c, d] = p;
@@ -20,6 +27,9 @@ export async function demo(method, path, body = {}) {
   const owner = hubId => db.homes.find(h => h.hubs.some(x => x.id === hubId)) || fail('Fant ikke huben');
   const log = action => db.log.unshift({ id: ++n, action, at: new Date().toISOString() });
   const copy = x => JSON.parse(JSON.stringify(x));
+  if (a === 'hubs' && c === 'console') return { console: { info: { version: '2.14.4', coordinator: 'EmberZNet', channel: 11, permit_join: false }, messages: [{ t: Date.now(), topic: 'd1', payload: '{"local_temperature":20.8,"linkquality":140}' }] } };
+  if (a === 'hubs' && c === 'mqtt') return { ok: true };
+  if (a === 'devices' && d === 'set') { owner(b).devices.find(y => y.ieee === c).state.values[body.property] = body.value; return { ok: true }; }
   if (a === 'suggestions') return method === 'GET' ? { suggestions: [] } : { ok: true };
   if (a === 'devices' && d === 'plan') { const x = owner(b).devices.find(y => y.ieee === c); x.plan = body; return { ok: true }; }
   if (a === 'me') return { email: 'demo', admin: true };

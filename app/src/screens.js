@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Pressable, View } from 'react-native';
 import { C, KINDS, MAX, MIN } from './theme';
+import { api } from './api';
 import { Add, Button, Card, Confirm, Input, Row, T, Title } from './ui';
 
 const enc = encodeURIComponent;
@@ -8,7 +9,7 @@ const devPath = d => `/api/devices/${enc(d.hubId)}/${enc(d.ieee)}`;
 const num = v => (typeof v === 'number' ? v.toLocaleString('nb-NO', { maximumFractionDigits: 1 }) : '–');
 
 export function Device({ d, home, run }) {
-  const [edit, setEdit] = useState(false);
+  const [edit, setEdit] = useState(false), [all, setAll] = useState(false);
   const [name, setName] = useState(d.name);
   // Vis valgt temperatur straks; huben bruker noen sekunder på å svare.
   const [wanted, setWanted] = useState(null);
@@ -21,10 +22,11 @@ export function Device({ d, home, run }) {
   return (
     <Card>
       <Row style={{ justifyContent: 'space-between' }}>
-        <View style={{ flex: 1 }}>
+        <Pressable style={{ flex: 1 }} accessibilityRole="button" onPress={() => setAll(!all)}>
           <T style={{ fontWeight: '600' }}>{d.name}</T>
           <T mut>{KINDS[d.kind]}{d.model ? ' · ' + d.model : ''}{s.battery != null ? ` · batteri ${s.battery} %` : ''}</T>
-        </View>
+        </Pressable>
+        {(d.controls?.length > 0 || s.values) && <Button label={all ? 'Skjul' : 'Alt'} a11y={'Alle innstillinger, ' + d.name} on={all} onPress={() => setAll(!all)} />}
         <Button label={edit ? 'Lukk' : 'Endre'} onPress={() => { setName(d.name); setEdit(!edit); }} />
       </Row>
       {climate && (
@@ -38,6 +40,7 @@ export function Device({ d, home, run }) {
         </Row>
       )}
       {climate && d.plan?.on && !edit && <T mut>Tidsplan: {num(d.plan.comfort)}° fra {d.plan.from} til {d.plan.to}, ellers {num(d.plan.eco)}°</T>}
+      {all && <Controls d={d} run={run} />}
       {edit && (
         <View style={{ gap: 8 }}>
           <Row><View style={{ flex: 1 }}><Input value={name} onChangeText={setName} /></View><Button label="Lagre navn" onPress={() => run('PATCH', devPath(d), { name })} /></Row>
@@ -49,6 +52,114 @@ export function Device({ d, home, run }) {
           <Confirm label="Fjern enheten" question="Fjerne fra huben?" onYes={() => run('DELETE', devPath(d))} />
         </View>
       )}
+    </Card>
+  );
+}
+
+const shown = v => (v === undefined || v === null || v === '' ? '–' : typeof v === 'number' ? num(v) : typeof v === 'boolean' ? (v ? 'Ja' : 'Nei') : String(v));
+
+// Alt enheten selv tilbyr, slik det også vises i Zigbee2MQTT.
+function Controls({ d, run }) {
+  const values = d.state?.values || {}, list = d.controls || [];
+  const known = new Set(list.map(c => c.p));
+  const set = (c, value) => run('POST', devPath(d) + '/set', { property: c.p, value });
+  const groups = [
+    ['Styring', list.filter(c => c.access & 2 && c.cat !== 'config')],
+    ['Innstillinger', list.filter(c => c.access & 2 && c.cat === 'config')],
+    ['Målinger og info', [...list.filter(c => !(c.access & 2)), ...Object.keys(values).filter(k => !known.has(k)).map(k => ({ p: k, name: k, access: 1 }))]],
+  ];
+  return (
+    <View style={{ gap: 10 }}>
+      {groups.filter(g => g[1].length).map(([title, items]) => (
+        <View key={title} style={{ gap: 10 }}>
+          <Title>{title}</Title>
+          {items.map(c => <Control key={c.p} c={c} value={values[c.p]} set={set} />)}
+        </View>
+      ))}
+      <T mut>{d.vendor} {d.model} · {d.protocol} · {d.ieee}</T>
+    </View>
+  );
+}
+
+function Control({ c, value, set }) {
+  const [text, setText] = useState('');
+  const writable = !!(c.access & 2);
+  const send = async v => { if ((await set(c, v)) !== false) setText(''); };
+  const sendText = () => { if (text.trim()) send(c.type === 'numeric' ? Number(text.replace(',', '.')) : text.trim()); };
+  const by = dir => send(Math.round((value + dir * (c.step || (c.unit === '°C' ? 0.5 : 1))) * 100) / 100);
+  return (
+    <View style={{ gap: 4 }}>
+      <Row style={{ justifyContent: 'space-between' }}>
+        <T style={{ flex: 1 }}>{c.name}</T>
+        <T style={{ fontWeight: '600', flexShrink: 1 }}>{shown(value)}{c.unit && typeof value === 'number' ? ' ' + c.unit : ''}</T>
+      </Row>
+      {!!c.desc && writable && <T mut>{c.desc}</T>}
+      {writable && c.type === 'binary' && <Row style={{ flexWrap: 'wrap' }}>{(c.lock ? [c.on] : [c.on, c.off]).map(v => <Button key={String(v)} label={shown(v)} on={value === v} onPress={() => send(v)} />)}</Row>}
+      {writable && c.type === 'enum' && <Row style={{ flexWrap: 'wrap' }}>{(c.values || []).filter(v => !c.lock || /^lock$/i.test(v)).map(v => <Button key={String(v)} label={String(v)} on={value === v} onPress={() => send(v)} />)}</Row>}
+      {writable && (c.type === 'numeric' || c.type === 'text') && (
+        <Row>
+          {c.type === 'numeric' && typeof value === 'number' && <><Button label="−" a11y={'Mindre ' + c.name} onPress={() => by(-1)} /><Button label="+" a11y={'Mer ' + c.name} onPress={() => by(1)} /></>}
+          <View style={{ flex: 1 }}><Input value={text} onChangeText={setText} onSubmitEditing={sendText} accessibilityLabel={c.name} placeholder={c.type === 'numeric' && c.min != null ? `${c.min} til ${c.max}` : 'Ny verdi'} /></View>
+          <Button label="Sett" disabled={!text.trim()} onPress={sendText} />
+        </Row>
+      )}
+    </View>
+  );
+}
+
+// Hubsiden: status, enhetene, og for admin det samme innsynet i MQTT som i Zigbee2MQTT.
+export function HubPanel({ hub, home, run, admin }) {
+  const [data, setData] = useState(null), [problem, setProblem] = useState('');
+  const [filter, setFilter] = useState(''), [topic, setTopic] = useState(''), [payload, setPayload] = useState('');
+  const path = `/api/hubs/${enc(hub.id)}`;
+  const canMqtt = admin && hub.features?.includes('mqtt');
+  useEffect(() => {
+    if (!canMqtt) return;
+    const get = () => api('GET', path + '/console').then(r => { setData(r.console); setProblem(''); }).catch(e => setProblem(e.message));
+    get(); const t = setInterval(get, 3000); return () => clearInterval(t);
+  }, [path, canMqtt]);
+  const devices = home.devices.filter(d => d.hubId === hub.id);
+  const messages = (data?.messages || []).filter(m => (m.topic + m.payload).toLowerCase().includes(filter.toLowerCase())).slice(-30).reverse();
+  const info = data?.info;
+  return (
+    <View style={{ gap: 8 }}>
+      <T mut>Versjon {hub.version || '–'} · sist sett {hub.lastSeen ? new Date(hub.lastSeen).toLocaleString('nb-NO') : '–'}</T>
+      {info && <T mut>Zigbee2MQTT {info.version} · {info.coordinator} · kanal {info.channel} · {info.permit_join ? 'paring åpen' : 'paring stengt'}</T>}
+      {devices.map(d => <Row key={d.ieee} style={{ justifyContent: 'space-between' }}><T style={{ flex: 1 }}>{d.name}</T><T mut>{d.model || ''}{d.state?.link != null ? ` · signal ${d.state.link}` : ''}</T></Row>)}
+      {admin && !canMqtt && <T mut>Oppdater huben for å få MQTT-vinduet.</T>}
+      {canMqtt && <>
+        <Title>MQTT</Title>
+        {!!problem && <T style={{ color: C.bad }}>{problem}</T>}
+        <Input value={filter} onChangeText={setFilter} placeholder="Filtrer meldinger" autoCapitalize="none" />
+        {!data && <T mut>Venter på huben …</T>}
+        {messages.map((m, i) => (
+          <Pressable key={m.t + m.topic + i} onPress={() => { setTopic(m.topic.startsWith('bridge/') ? m.topic : m.topic.replace(/\/(set|get)$/, '') + '/set'); setPayload(m.payload); }}>
+            <T mut>{new Date(m.t).toLocaleTimeString('nb-NO')} · {m.topic}</T>
+            <T style={{ fontSize: 12 }}>{m.payload}</T>
+          </Pressable>
+        ))}
+        <Title>Send melding</Title>
+        <Row style={{ flexWrap: 'wrap' }}>
+          {devices.filter(d => d.protocol === 'zigbee').map(d => <Button key={d.ieee} label={d.name} onPress={() => { setTopic(d.ieee + '/set'); setPayload('{}'); }} />)}
+          <Button label="Rekonfigurer" onPress={() => { setTopic('bridge/request/device/configure'); setPayload(`{"id":"${devices[0]?.ieee || ''}"}`); }} />
+          <Button label="Nettverkskart" onPress={() => { setTopic('bridge/request/networkmap'); setPayload('{"type":"raw"}'); }} />
+        </Row>
+        <Input value={topic} onChangeText={setTopic} placeholder="Emne, f.eks. 0x…/set" autoCapitalize="none" autoCorrect={false} accessibilityLabel="Emne" />
+        <Input value={payload} onChangeText={setPayload} placeholder='{"system_mode":"heat"}' autoCapitalize="none" autoCorrect={false} multiline accessibilityLabel="Innhold" />
+        <Button label="Send" on disabled={!topic.trim()} onPress={() => run('POST', path + '/mqtt', { topic, payload })} />
+      </>}
+    </View>
+  );
+}
+
+function HubCard({ hub, home, run, admin }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Card>
+      <Pressable accessibilityRole="button" accessibilityLabel={'Åpne hub ' + hub.id} onPress={() => setOpen(!open)}>
+        <Row style={{ justifyContent: 'space-between' }}><T style={{ fontWeight: '600' }}>{hub.id}</T><Row><T style={{ color: hub.online ? C.ok : C.bad }}>{hub.online ? 'På nett' : 'Frakoblet'}</T><T mut>{open ? '▲' : '▼'}</T></Row></Row>
+      </Pressable>
+      {open && <HubPanel hub={hub} home={home} run={run} admin={admin} />}
     </Card>
   );
 }
@@ -70,7 +181,7 @@ function Plan({ d, run }) {
   );
 }
 
-export function Rooms({ home, run, suggestions = [] }) {
+export function Rooms({ home, run, suggestions = [], admin }) {
   if (!home) return null;
   const groups = [...home.rooms, { id: null, name: 'Uten rom' }].map(r => ({ ...r, devices: home.devices.filter(d => d.roomId === r.id) }));
   return (
@@ -82,6 +193,7 @@ export function Rooms({ home, run, suggestions = [] }) {
           <Row><Button label="Godkjenn" on onPress={() => run('POST', '/api/suggestions/' + x.id, { approve: true })} /><Button label="Avvis" onPress={() => run('POST', '/api/suggestions/' + x.id, { approve: false })} /></Row>
         </Card>
       ))}
+      {home.hubs.map(h => <HubCard key={h.id} hub={h} home={home} run={run} admin={admin} />)}
       {!home.devices.length && <Card><T>Ingen enheter ennå.</T><T mut>Gå til «Legg til» for å koble til hub og termostater.</T></Card>}
       {groups.filter(g => g.id !== null || g.devices.length).map(g => (
         <View key={String(g.id)}>

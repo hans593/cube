@@ -41,3 +41,6 @@ create table if not exists audit (
 alter table devices add column if not exists plan jsonb;
 alter table devices add column if not exists plan_state text;
 alter table hubs add column if not exists features jsonb not null default '[]';
+alter table devices add column if not exists controls jsonb not null default '[]';
+alter table hubs add column if not exists console jsonb;
+alter table hubs add column if not exists console_until timestamptz;

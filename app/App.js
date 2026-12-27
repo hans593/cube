@@ -58,7 +58,7 @@ export default function App() {
           {signedIn && <>
             {tab !== 'admin' && homes.length > 1 && <Row style={{ flexWrap: 'wrap', marginBottom: 8 }}>{homes.map(h => <Button key={h.id} label={h.name} on={h.id === home?.id} onPress={() => setHomeId(h.id)} />)}</Row>}
             {signedIn && me && !homes.length && tab !== 'innst' && tab !== 'admin' && <Card><T>Lag et hjem først.</T><Button label="Til innstillinger" onPress={() => setTab('innst')} /></Card>}
-            {tab === 'rom' && <Rooms home={home} run={run} suggestions={suggestions} />}
+            {tab === 'rom' && <Rooms home={home} run={run} suggestions={suggestions} admin={me?.admin} />}
             {tab === 'legg' && <AddScreen home={home} run={run} />}
             {tab === 'innst' && <Settings home={home} run={run} isDemo={isDemo} onSignOut={async () => { await signOut(); setSignedIn(false); setHomes([]); setMe(null); }} />}
             {tab === 'admin' && me?.admin && <Admin data={overview} run={run} onKey={() => api('POST', '/api/admin/enroll-key').catch(e => (setError(e.message), null))} />}

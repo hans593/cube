@@ -105,3 +105,22 @@ test('Z-Wave: søk, les og styr', async () => {
   await z.run({ type: 'zwave_include' }); await z.run({ type: 'setpoint', ieee: 'zwave:5', payload: { value: 23 } });
   assert.deepEqual(calls, ['inn', 23]); await z.close();
 });
+
+test('alle valg fra enheten, med grenser, og MQTT uten farlige emner', async () => {
+  const { controlsOf, checkValue, mqttCommand, redact } = await import('../../hub/controls.js');
+  const list = controlsOf([{ type: 'climate', features: [{ type: 'numeric', property: 'occupied_heating_setpoint', access: 7, value_min: 0, value_max: 45 }, { type: 'enum', property: 'system_mode', access: 7, values: ['off', 'heat'] }] },
+    { type: 'lock', features: [{ type: 'binary', property: 'state', access: 7, value_on: 'LOCK', value_off: 'UNLOCK' }] }, { type: 'numeric', property: 'battery', access: 1 }]);
+  const by = p => list.find(c => c.p === p);
+  assert.equal(list.length, 4);
+  assert.equal(checkValue(by('occupied_heating_setpoint'), 22), 22);
+  assert.equal(checkValue(by('occupied_heating_setpoint'), 40), undefined);
+  assert.equal(checkValue(by('system_mode'), 'cool'), undefined);
+  assert.equal(checkValue(by('state'), 'LOCK'), 'LOCK');
+  assert.equal(checkValue(by('state'), 'UNLOCK'), undefined);
+  assert.equal(checkValue(by('battery'), 1), undefined);
+  assert.equal(mqttCommand('zigbee2mqtt/0xaaa/set', '{}').topic, '0xaaa/set');
+  assert.ok(mqttCommand('bridge/request/device/configure', '{}'));
+  for (const t of ['bridge/request/backup', 'bridge/request/options', 'bridge/request/extension/save', 'bridge/request/converter/save', '#', '$SYS/x/set']) assert.equal(mqttCommand(t, '{}'), null, t);
+  assert.equal(mqttCommand('0xaaa/set', '{"state":"UNLOCK"}'), null);
+  assert.equal(redact({ a: { network_key: [1, 2] } }).a.network_key, '(skjult)');
+});

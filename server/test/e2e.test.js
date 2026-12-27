@@ -81,6 +81,19 @@ test('hele løpet fra knappetrykk til settpunkt', async t => {
   await sql("update commands set created=created - interval '1 hour' where status='queued'");
   await agent.sync(); await sleep(100); assert.equal(published.length, 0);
 
+  // Alle valg fra enheten, og MQTT-innsyn for admin.
+  published.length = 0;
+  assert.equal((await call('kari', 'POST', dev + '/set', { property: 'current_heating_setpoint', value: 99 })).status, 400);
+  assert.equal((await call('kari', 'GET', '/api/hubs/' + hubId + '/console')).status, 403);
+  await db.exec("insert into admins values('kari')");
+  assert.equal((await call('kari', 'GET', '/api/hubs/' + hubId + '/console')).status, 200);
+  await agent.sync(); await agent.sync();
+  const con = (await call('kari', 'GET', '/api/hubs/' + hubId + '/console')).body.console;
+  assert.ok(con.messages.some(m => m.topic === '0xaaa'));
+  assert.equal((await call('kari', 'POST', '/api/hubs/' + hubId + '/mqtt', { topic: '0xaaa/set', payload: '{"x":1}' })).status, 200);
+  await agent.sync(); await sleep(100);
+  assert.deepEqual(published.at(-1), ['zigbee2mqtt/0xaaa/set', { x: 1 }]);
+
   // Forslag (klargjort for Claude) utføres først når eieren godkjenner.
   await sql("insert into suggestions(hub_id,ieee,value,reason) values($1,'0xaaa',20,'test')", [hubId]);
   const s = (await call('kari', 'GET', '/api/suggestions')).body.suggestions[0];

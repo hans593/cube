@@ -72,3 +72,8 @@ Oppdateringen bytter bare Cube-programmet, ikke Linux eller Zigbee2MQTT.
 ## Oppdatere huben for hånd
 
 `cd /root/cube && git pull && bash hub/install.sh`
+
+## Alle valg og MQTT
+
+«Alt» på en enhet viser alt enheten melder til Zigbee2MQTT. Trykk på huben for status, og som admin for MQTT-meldinger og sending.
+Sikkerhetskopi, nettverksinnstillinger, utvidelser og konvertere kan ikke nås herfra. Krever hubversjon 0.3.0.
