@@ -24,25 +24,38 @@ async function zaptecLogin({ username, password }, fetchFn) {
   return { authorization: 'Bearer ' + access_token };
 }
 const zaptecState = async (fetchFn, headers, id) => Object.fromEntries((await json(fetchFn, 'Zaptec', `${ZAPTEC}/api/chargers/${encodeURIComponent(id)}/state`, { headers })).map(x => [x.StateId, x.ValueAsString]));
+// Godkjenning bruker et endepunkt Zaptec ikke har dokumentert. Det kan slutte å virke uten varsel,
+// og tilbys derfor bare admin (ikke vanlige brukere). Mode 2 = bil tilkoblet, venter.
+const mayAuthorize = (charger, s, admin) => !!admin && charger.IsAuthorizationRequired === true && Number(s[-2] ?? 1) !== 0 && Number(s[710]) === 2;
+const AUTHORIZE = { value: 'authorize', label: 'Godkjenn lading' };
+
 // Pause bare mens den lader, fortsett bare når den er satt på pause (ellers avviser Zaptec kommandoen).
 const zaptecAction = s => (Number(s[-2] ?? 1) === 0 ? null : Number(s[710]) === 3 ? { value: 'pause', label: 'Pause lading', command: 506 }
   : Number(s[710]) === 5 && Number(s[718]) === 1 ? { value: 'resume', label: 'Fortsett lading', command: 507 } : null);
 
-async function zaptecControl(fields, fetchFn, _opts, id, value) {
+async function zaptecControl(fields, fetchFn, opts, id, value) {
   const headers = await zaptecLogin(fields, fetchFn);
   const list = (await json(fetchFn, 'Zaptec', ZAPTEC + '/api/chargers', { headers })).Data || [];
-  if (!list.some(c => c.Id === id)) throw fail('Fant ikke laderen');
-  const action = zaptecAction(await zaptecState(fetchFn, headers, id));
+  const charger = list.find(c => c.Id === id);
+  if (!charger) throw fail('Fant ikke laderen');
+  const state = await zaptecState(fetchFn, headers, id);
+  if (value === 'authorize') {
+    if (!mayAuthorize(charger, state, opts?.admin)) throw fail('Laderen venter ikke på godkjenning');
+    const a = await fetchFn(`${ZAPTEC}/api/chargers/${encodeURIComponent(id)}/authorizecharge`, { method: 'POST', headers, signal: AbortSignal.timeout(8000) });
+    if (!a.ok) throw fail(`Zaptec godtok ikke godkjenningen (feil ${a.status})`);
+    return;
+  }
+  const action = zaptecAction(state);
   if (action?.value !== value) throw fail('Laderen har endret status. Se på den og prøv igjen.');
   const r = await fetchFn(`${ZAPTEC}/api/chargers/${encodeURIComponent(id)}/sendCommand/${action.command}`, { method: 'POST', headers, signal: AbortSignal.timeout(8000) });
   if (!r.ok) throw fail(r.status === 403 ? 'Kontoen har ikke lov til å styre denne laderen' : `Zaptec godtok ikke kommandoen (feil ${r.status})`);
 }
 
-async function zaptec(fields, fetchFn) {
+async function zaptec(fields, fetchFn, opts) {
   const headers = await zaptecLogin(fields, fetchFn);
   const list = ((await json(fetchFn, 'Zaptec', ZAPTEC + '/api/chargers', { headers })).Data || []).slice(0, 10);
   return Promise.all(list.map(async c => {
-    const s = await zaptecState(fetchFn, headers, c.Id), action = zaptecAction(s);
+    const s = await zaptecState(fetchFn, headers, c.Id), action = mayAuthorize(c, s, opts?.admin) ? AUTHORIZE : zaptecAction(s);
     const mode = Number(s[710]);
     const text = has(s[-2]) && Number(s[-2]) === 0 ? 'Frakoblet'
       : [MODES[mode] || 'Ukjent status', has(s[513]) && nf(s[513] / 1000) + ' kW', mode === 3 && has(s[553]) && nf(s[553]) + ' kWh'].filter(Boolean).join(' · ');
