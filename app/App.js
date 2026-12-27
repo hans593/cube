@@ -103,7 +103,7 @@ export default function App() {
     ['House', 'Velg bolig', home?.name || 'Ingen ennå', () => setTab('boliger')],
     ['Plus', 'Legg til', 'Termostat, hub, repeater og rom', () => setTab('legg')],
     ['Box', 'Hub og tilkobling', home?.hubs.length ? home.hubs.map(h => (h.online ? 'På nett' : 'Frakoblet')).join(' · ') : 'Ingen hub', () => setTab('hub')],
-    ...(home?.mine ? [['Plus', 'Andre integrasjoner', 'Valgfritt: koble til f.eks. elbillader', () => setTab('integ')]] : []),
+    ...(home?.mine ? [['Plus', 'Andre integrasjoner', 'Valgfritt: elbillader, strøm og hage', () => setTab('integ')]] : []),
     ['Ellipsis', 'Innstillinger', 'Sted, tilgang for SmartHeat og konto', () => setTab('innst')],
     ...(me?.admin ? [['Wifi', 'Administrasjon', 'Huber, versjoner og logg', () => setTab('admin')]] : []),
   ];

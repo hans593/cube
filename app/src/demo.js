@@ -38,7 +38,7 @@ export async function demo(method, path, body = {}) {
     const h = home(b);
     if (method === 'POST') h.integ = true;
     if (method === 'DELETE') h.integ = false;
-    return method === 'GET' ? { items: h.integ ? [{ provider: 'zaptec', error: null, chargers: [{ id: 'c1', name: 'Garasje', online: true, mode: 3, watt: 7200, kwh: 4.5 }] }] : [] } : { ok: true };
+    return method === 'GET' ? { items: h.integ ? [{ provider: 'zaptec', error: null, devices: [{ id: 'c1', name: 'Garasje', text: 'Lader · 7,2 kW · 4,5 kWh' }] }] : [] } : { ok: true };
   }
   if (a === 'me') return { email: 'demo', admin: true };
   if (a === 'homes' && method === 'GET') return copy({ homes: db.homes });

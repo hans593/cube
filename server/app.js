@@ -82,12 +82,12 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
       for (const row of await sql('select provider, secret from integrations where home_id=$1 order by provider', [h.id])) {
         const p = PROVIDERS[row.provider]; if (!p) continue;
         let hit = cache.get(row.secret);
-        if (!hit || now() - hit.at > 60000) {
-          try { hit = { at: now(), chargers: await p.read(await vault.open(`${h.id}/${row.provider}`, row.secret), fetchFn) }; }
-          catch (e) { hit = { at: now(), chargers: [], error: /^Zaptec /.test(e.message) ? e.message : 'Fikk ikke hentet data' }; }
+        if (!hit || now() - hit.at > p.ttl) {
+          try { hit = { at: now(), devices: await p.read(await vault.open(`${h.id}/${row.provider}`, row.secret), fetchFn) }; }
+          catch (e) { hit = { at: now(), devices: [], error: e.show ? e.message : 'Fikk ikke hentet data' }; }
           cache.set(row.secret, hit);
         }
-        items.push({ provider: row.provider, chargers: hit.chargers, error: hit.error || null });
+        items.push({ provider: row.provider, devices: hit.devices, error: hit.error || null });
       }
       return { items };
     }
@@ -98,17 +98,21 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
     need(method === 'POST', 404, 'Finnes ikke');
     const id = String(body.provider || '');
     need(Object.hasOwn(PROVIDERS, id), 400, 'Ukjent integrasjon');
-    const username = text(body.username, 120), password = body.password;
-    need(typeof password === 'string' && password && password.length <= 200, 400, 'Skriv passordet');
+    const fields = {};
+    for (const key of PROVIDERS[id].fields) {
+      const v = body.fields?.[key];
+      need(typeof v === 'string' && v.trim() && v.length <= 500, 400, 'Alle feltene må fylles ut');
+      fields[key] = key === 'password' ? v : v.trim();
+    }
     const recent = (failed.get(user.id) || []).filter(t => now() - t < 600000);
     need(recent.length < 5, 429, 'For mange forsøk. Vent ti minutter.');
-    let chargers;
-    try { chargers = await PROVIDERS[id].read({ username, password }, fetchFn); }
-    catch (e) { if (e.denied) failed.set(user.id, [...recent, now()]); need(false, 400, /^Zaptec /.test(e.message) ? e.message : 'Fikk ikke kontakt med leverandøren'); }
-    const secret = await vault.seal(`${h.id}/${id}`, { username, password });
+    let devices;
+    try { devices = await PROVIDERS[id].read(fields, fetchFn); }
+    catch (e) { if (e.denied) failed.set(user.id, [...recent, now()]); need(false, 400, e.show ? e.message : 'Fikk ikke kontakt med leverandøren'); }
+    const secret = await vault.seal(`${h.id}/${id}`, fields);
     await sql('insert into integrations(home_id,provider,secret) values($1,$2,$3) on conflict(home_id,provider) do update set secret=$3', [h.id, id, secret]);
     await audit(user.id, 'integrasjon-lagt-til', null, { home: h.id, provider: id });
-    return { ok: true, chargers: chargers.length };
+    return { ok: true, devices: devices.length };
   }
 
   async function api(user, method, path, body) {

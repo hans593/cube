@@ -1,26 +1,77 @@
 // Valgfrie integrasjoner: brukeren kobler sin egen konto hos en leverandør til et hjem. Bare lesing.
 // Pålogging lagres kryptert (AES-256-GCM) og sendes aldri tilbake til appen.
-const ZAPTEC = 'https://api.zaptec.com';
-const num = v => (v === undefined || v === null || v === '' || Number.isNaN(Number(v)) ? null : Number(v));
-async function get(fetchFn, path, token) {
-  const r = await fetchFn(ZAPTEC + path, { headers: { authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(8000) });
-  if (!r.ok) throw new Error('Zaptec svarte ' + r.status);
+// Hver leverandør gir en liste med { id, name, text }, så appen kan vise alle på samme måte.
+const nf = v => Number(v).toLocaleString('nb-NO', { maximumFractionDigits: 1 });
+const has = v => v !== undefined && v !== null && v !== '' && !Number.isNaN(Number(v));
+// Feil med «show» kan vises til brukeren. «denied» teller som et mislykket innloggingsforsøk.
+const fail = (message, denied = false) => Object.assign(new Error(message), { show: true, denied });
+
+async function json(fetchFn, who, url, options = {}) {
+  const r = await fetchFn(url, { ...options, signal: AbortSignal.timeout(8000) });
+  if (r.status === 429) throw fail(who + ' har fått for mange forespørsler. Prøv igjen senere.');
+  if (!r.ok) throw r.status < 500 ? fail(who + ' godtok ikke innloggingen', true) : fail(`${who} svarer ikke akkurat nå (feil ${r.status})`);
   return r.json();
 }
+
+const ZAPTEC = 'https://api.zaptec.com';
+const MODES = { 1: 'Ledig', 2: 'Venter på bil', 3: 'Lader', 5: 'Ferdig ladet' };
+async function zaptec({ username, password }, fetchFn) {
+  const { access_token } = await json(fetchFn, 'Zaptec', ZAPTEC + '/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'password', username, password }).toString() });
+  const headers = { authorization: 'Bearer ' + access_token };
+  const list = ((await json(fetchFn, 'Zaptec', ZAPTEC + '/api/chargers', { headers })).Data || []).slice(0, 10);
+  return Promise.all(list.map(async c => {
+    const s = Object.fromEntries((await json(fetchFn, 'Zaptec', `${ZAPTEC}/api/chargers/${encodeURIComponent(c.Id)}/state`, { headers })).map(x => [x.StateId, x.ValueAsString]));
+    const mode = Number(s[710]);
+    const text = has(s[-2]) && Number(s[-2]) === 0 ? 'Frakoblet'
+      : [MODES[mode] || 'Ukjent status', has(s[513]) && nf(s[513] / 1000) + ' kW', mode === 3 && has(s[553]) && nf(s[553]) + ' kWh'].filter(Boolean).join(' · ');
+    return { id: c.Id, name: c.Name || c.DeviceId || 'Lader', text };
+  }));
+}
+
+async function tibber({ token }, fetchFn) {
+  const query = '{ viewer { homes { id appNickname consumption(resolution: HOURLY, last: 24) { nodes { consumption } } currentSubscription { priceInfo { current { total } } } } } }';
+  const r = await json(fetchFn, 'Tibber', 'https://api.tibber.com/v1-beta/gql', { method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify({ query }) });
+  if (!r.data?.viewer) throw fail('Tibber godtok ikke tokenet', true);
+  return r.data.viewer.homes.slice(0, 10).map((h, i) => {
+    const used = (h.consumption?.nodes || []).filter(n => has(n.consumption));
+    const price = h.currentSubscription?.priceInfo?.current?.total;
+    return { id: h.id, name: h.appNickname || 'Strømmåler ' + (i + 1), text: [
+      used.length && nf(used.reduce((a, n) => a + n.consumption, 0)) + ' kWh siste 24 t',
+      has(price) && Number(price).toLocaleString('nb-NO', { maximumFractionDigits: 2 }) + ' kr/kWh nå',
+    ].filter(Boolean).join(' · ') || 'Ingen målinger' };
+  });
+}
+
+const GARDENA = 'https://api.smart.gardena.dev/v1';
+async function gardena({ clientId, clientSecret }, fetchFn) {
+  const { access_token } = await json(fetchFn, 'Gardena', 'https://api.authentication.husqvarnagroup.dev/v1/oauth2/token', { method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'client_credentials', client_id: clientId, client_secret: clientSecret }).toString() });
+  const headers = { authorization: 'Bearer ' + access_token, 'x-api-key': clientId, 'authorization-provider': 'husqvarna' };
+  const devices = {};
+  for (const l of ((await json(fetchFn, 'Gardena', GARDENA + '/locations', { headers })).data || []).slice(0, 3)) {
+    for (const x of (await json(fetchFn, 'Gardena', `${GARDENA}/locations/${encodeURIComponent(l.id)}`, { headers })).included || []) {
+      const a = Object.fromEntries(Object.entries(x.attributes || {}).map(([k, v]) => [k, v?.value]));
+      const d = (devices[x.id] ||= { id: x.id });
+      if (x.type === 'COMMON') Object.assign(d, { name: a.name, link: a.rfLinkState });
+      if (x.type === 'SENSOR') Object.assign(d, { kind: 'sensor', hum: a.soilHumidity, temp: a.soilTemperature });
+      if (x.type === 'VALVE') Object.assign(d, { kind: 'valve', valve: a.name, activity: a.activity });
+    }
+  }
+  return Object.values(devices).filter(d => d.kind).map(d => {
+    const base = devices[d.id.split(':')[0]] || {};
+    const text = (d.link || base.link) === 'OFFLINE' ? 'Frakoblet'
+      : d.kind === 'sensor' ? [has(d.hum) && 'Jordfukt ' + nf(d.hum) + ' %', has(d.temp) && nf(d.temp) + ' °C'].filter(Boolean).join(' · ')
+      : d.activity === 'CLOSED' ? 'Lukket' : d.activity ? 'Vanner' : 'Ukjent status';
+    return { id: d.id, name: d.name || d.valve || base.name || 'Enhet', text };
+  });
+}
+
+// ttl: hvor lenge et svar gjenbrukes. Gardena har en streng kvote per konto.
 export const PROVIDERS = {
-  zaptec: {
-    async read({ username, password }, fetchFn) {
-      const r = await fetchFn(ZAPTEC + '/oauth/token', { method: 'POST', signal: AbortSignal.timeout(8000), headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ grant_type: 'password', username, password }).toString() });
-      const token = r.ok ? (await r.json()).access_token : null;
-      if (!token) throw Object.assign(new Error(r.status >= 500 ? 'Zaptec svarer ikke akkurat nå' : 'Zaptec godtok ikke e-post og passord'), { denied: r.status < 500 });
-      const list = ((await get(fetchFn, '/api/chargers', token)).Data || []).slice(0, 10);
-      return Promise.all(list.map(async c => {
-        const s = Object.fromEntries((await get(fetchFn, `/api/chargers/${encodeURIComponent(c.Id)}/state`, token)).map(x => [x.StateId, x.ValueAsString]));
-        return { id: c.Id, name: c.Name || c.DeviceId || 'Lader', online: num(s[-2]) !== 0, mode: num(s[710]), watt: num(s[513]), kwh: num(s[553]) };
-      }));
-    },
-  },
+  zaptec: { fields: ['username', 'password'], ttl: 60000, read: zaptec },
+  tibber: { fields: ['token'], ttl: 300000, read: tibber },
+  gardena: { fields: ['clientId', 'clientSecret'], ttl: 900000, read: gardena },
 };
 
 // Nøkkelen utledes av en hemmelighet som bare finnes i servermiljøet, ikke i databasen.
