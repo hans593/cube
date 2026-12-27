@@ -1,5 +1,6 @@
 // Inngangen på Neon Functions. Miljøvariabler: se README (ingen verdier i repoet).
 import { createApp } from './app.js';
+import { createReviewer } from './claude.js';
 const env = process.env;
 const list = s => (s || '').split(',').map(x => x.trim()).filter(Boolean);
 const b64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
@@ -26,4 +27,4 @@ async function sql(query, params = []) {
   if (!r.ok) throw new Error('sql ' + r.status);
   return (await r.json()).rows;
 }
-export default { fetch: createApp({ sql, verify, origins: list(env.ALLOWED_ORIGINS), idleSeconds: Number(env.IDLE_SECONDS) || 60 }) };
+export default { fetch: createApp({ sql, verify, origins: list(env.ALLOWED_ORIGINS), idleSeconds: Number(env.IDLE_SECONDS) || 60, review: createReviewer({ apiKey: env.ANTHROPIC_API_KEY }) }) };

@@ -22,6 +22,7 @@ function Login({ done }) {
 export default function App() {
   const [signedIn, setSignedIn] = useState(null);
   const [me, setMe] = useState(null), [homes, setHomes] = useState([]), [overview, setOverview] = useState(null);
+  const [suggestions, setSuggestions] = useState([]);
   const [homeId, setHomeId] = useState(null), [tab, setTab] = useState('rom'), [error, setError] = useState('');
   useEffect(() => { restore().then(setSignedIn); }, []);
 
@@ -29,6 +30,7 @@ export default function App() {
     try {
       const who = await api('GET', '/api/me'); setMe(who);
       setHomes((await api('GET', '/api/homes')).homes);
+      setSuggestions((await api('GET', '/api/suggestions')).suggestions || []);
       if (who.admin && tab === 'admin') setOverview(await api('GET', '/api/admin/overview'));
     } catch (e) { setError(e.message); }
   }, [tab]);
@@ -56,7 +58,7 @@ export default function App() {
           {signedIn && <>
             {tab !== 'admin' && homes.length > 1 && <Row style={{ flexWrap: 'wrap', marginBottom: 8 }}>{homes.map(h => <Button key={h.id} label={h.name} on={h.id === home?.id} onPress={() => setHomeId(h.id)} />)}</Row>}
             {signedIn && me && !homes.length && tab !== 'innst' && tab !== 'admin' && <Card><T>Lag et hjem først.</T><Button label="Til innstillinger" onPress={() => setTab('innst')} /></Card>}
-            {tab === 'rom' && <Rooms home={home} run={run} />}
+            {tab === 'rom' && <Rooms home={home} run={run} suggestions={suggestions} />}
             {tab === 'legg' && <AddScreen home={home} run={run} />}
             {tab === 'innst' && <Settings home={home} run={run} isDemo={isDemo} onSignOut={async () => { await signOut(); setSignedIn(false); setHomes([]); setMe(null); }} />}
             {tab === 'admin' && me?.admin && <Admin data={overview} run={run} onKey={() => api('POST', '/api/admin/enroll-key').catch(e => (setError(e.message), null))} />}

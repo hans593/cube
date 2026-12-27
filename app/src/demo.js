@@ -4,7 +4,7 @@ const dev = (ieee, name, kind, roomId, state, model) => ({ ieee, hubId: 'CUBE-DE
 const db = {
   homes: [{ id: 1, name: 'Demohjem', mine: true, admin_access: true, outdoor: -3,
     rooms: [{ id: 1, name: 'Stue' }, { id: 2, name: 'Bad' }],
-    hubs: [{ id: 'CUBE-DEMO-0001', online: true, version: '0.1.0' }],
+    hubs: [{ id: 'CUBE-DEMO-0001', online: true, version: '0.1.0', features: ['tuya', 'zwave'] }],
     devices: [
       dev('d1', 'Gulv stue', 'termostat', 1, { temp: 20.8, setpoint: 21.5, heating: true, battery: 100 }, 'EONE'),
       dev('d2', 'Gulv bad', 'termostat', 2, { temp: 23.9, setpoint: 24, heating: false, battery: 72 }, 'EONE'),
@@ -20,6 +20,8 @@ export async function demo(method, path, body = {}) {
   const owner = hubId => db.homes.find(h => h.hubs.some(x => x.id === hubId)) || fail('Fant ikke huben');
   const log = action => db.log.unshift({ id: ++n, action, at: new Date().toISOString() });
   const copy = x => JSON.parse(JSON.stringify(x));
+  if (a === 'suggestions') return method === 'GET' ? { suggestions: [] } : { ok: true };
+  if (a === 'devices' && d === 'plan') { const x = owner(b).devices.find(y => y.ieee === c); x.plan = body; return { ok: true }; }
   if (a === 'me') return { email: 'demo', admin: true };
   if (a === 'homes' && method === 'GET') return copy({ homes: db.homes });
   if (a === 'homes' && method === 'POST') { db.homes.push({ id: ++n, name: body.name, mine: true, admin_access: true, rooms: [], hubs: [], devices: [] }); return { id: n }; }

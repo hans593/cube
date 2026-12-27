@@ -38,3 +38,6 @@ create table if not exists suggestions (
 create table if not exists audit (
   id serial primary key, at timestamptz not null default now(), actor text not null,
   action text not null, hub_id text, detail jsonb not null default '{}');
+alter table devices add column if not exists plan jsonb;
+alter table devices add column if not exists plan_state text;
+alter table hubs add column if not exists features jsonb not null default '[]';

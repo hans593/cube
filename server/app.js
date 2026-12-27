@@ -1,9 +1,12 @@
 // Cube-API. Huben kobler seg ut hit (ingen åpne porter hjemme). Appen bruker /api/*, huben bruker /hub/*.
 // createApp får database, innlogging og klokke utenfra, så alt kan testes uten Neon.
+import { learnRate, leadMinutes, minutesOfDay, phase, validPlan } from './plan.js';
 export const MIN_SP = 5, MAX_SP = 30;
+const RELEASE_URL = 'https://github.com/hans593/cube/releases/latest/download/manifest.json';
+const CLIMATE = ['termostat', 'viftekonvektor'];
 const KINDS = ['termostat', 'viftekonvektor', 'repeater', 'styringsenhet', 'annet'];
 
-export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor = fetchOutdoor, now = () => new Date() }) {
+export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor = fetchOutdoor, now = () => new Date(), review = null, fetchFn = fetch }) {
   const one = async (q, p) => (await sql(q, p))[0];
   const audit = (actor, action, hub, detail = {}) => sql('insert into audit(actor,action,hub_id,detail) values($1,$2,$3,$4)', [actor, action, hub, JSON.stringify(detail)]);
   const at = (ms = 0) => new Date(now().getTime() + ms).toISOString();
@@ -28,7 +31,7 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
   const queue = (user, hubId, ieee, type, payload = {}) =>
     one('insert into commands(hub_id,ieee,type,payload,actor) values($1,$2,$3,$4,$5) returning id', [hubId, ieee, type, JSON.stringify(payload), user.id]);
   const online = h => !!h.last_seen && now() - new Date(h.last_seen) < Math.max(idleSeconds * 3, 90) * 1000;
-  const view = d => ({ ieee: d.ieee, hubId: d.hub_id, protocol: d.protocol, vendor: d.vendor, model: d.model, kind: d.kind || d.auto_kind, autoKind: d.auto_kind, name: d.name || d.model || d.ieee, roomId: d.room_id, state: d.state });
+  const view = d => ({ ieee: d.ieee, hubId: d.hub_id, protocol: d.protocol, vendor: d.vendor, model: d.model, kind: d.kind || d.auto_kind, autoKind: d.auto_kind, name: d.name || d.model || d.ieee, roomId: d.room_id, state: d.state, plan: d.plan || { on: false } });
 
   async function homesOf(user, all) {
     const homes = await sql(all ? 'select * from homes where admin_access or owner=$1 order by id' : 'select * from homes where owner=$1 order by id', [user.id]);
@@ -38,7 +41,7 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
       const hubs = await sql('select * from hubs where home_id=$1 order by created', [h.id]);
       h.devices = [];
       for (const b of hubs) h.devices.push(...(await sql('select * from devices where hub_id=$1 order by ieee', [b.id])).map(view));
-      h.hubs = hubs.map(b => ({ id: b.id, online: online(b), version: b.version, lastSeen: b.last_seen }));
+      h.hubs = hubs.map(b => ({ id: b.id, online: online(b), version: b.version, lastSeen: b.last_seen, features: b.features || [] }));
       h.mine = h.owner === user.id; delete h.owner;
     }
     return homes;
@@ -55,8 +58,13 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
     }
     if (a === 'homes' && method === 'PATCH') {
       const h = await home(user, b);
-      need(h.owner === user.id, 403, 'Bare eieren kan endre samtykket');
-      await sql('update homes set admin_access=$2 where id=$1', [h.id, !!body.adminAccess]);
+      need(h.owner === user.id, 403, 'Bare eieren kan endre hjemmet');
+      if (body.adminAccess !== undefined) await sql('update homes set admin_access=$2 where id=$1', [h.id, !!body.adminAccess]);
+      if (body.lat !== undefined) {
+        need(Math.abs(body.lat) <= 90 && Math.abs(body.lon) <= 180, 400, 'Ugyldig posisjon');
+        // Avrundet til ca. 1 km: nok til utetemperatur.
+        await sql('update homes set lat=$2, lon=$3, outdoor=null, outdoor_at=null where id=$1', [h.id, Math.round(body.lat * 100) / 100, Math.round(body.lon * 100) / 100]);
+      }
       return { ok: true };
     }
     if (a === 'rooms' && method === 'POST') { const h = await home(user, body.homeId); return one('insert into rooms(home_id,name) values($1,$2) returning id', [h.id, text(body.name)]); }
@@ -75,7 +83,8 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
     if (a === 'hubs' && method === 'DELETE') {
       const { hub } = await hubFor(user, b);
       await sql('update hubs set home_id=null, claim_until=null where id=$1', [hub.id]);
-      await sql('update devices set room_id=null, name=null, kind=null where hub_id=$1', [hub.id]);
+      await sql('update devices set room_id=null, name=null, kind=null, plan=null, plan_state=null where hub_id=$1', [hub.id]);
+      await sql("update commands set payload='{}' where hub_id=$1", [hub.id]);
       await sql("update commands set status='expired' where hub_id=$1 and status in ('queued','sent')", [hub.id]);
       await sql('delete from readings where hub_id=$1', [hub.id]);
       await audit(user.id, 'hub-fjernet', hub.id); return { ok: true };
@@ -83,6 +92,22 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
     if (a === 'hubs' && c === 'permit-join' && method === 'POST') {
       const { hub } = await hubFor(user, b); await queue(user, hub.id, null, 'permit_join', { seconds: 254 });
       await audit(user.id, 'paring-startet', hub.id); return { ok: true };
+    }
+    if (a === 'hubs' && c === 'zwave' && method === 'POST') {
+      const { hub } = await hubFor(user, b);
+      need((hub.features || []).includes('zwave'), 409, 'Z-Wave er ikke slått på i huben');
+      await queue(user, hub.id, null, body.exclude ? 'zwave_exclude' : 'zwave_include');
+      await audit(user.id, body.exclude ? 'zwave-fjerning' : 'zwave-sok', hub.id); return { ok: true };
+    }
+    if (a === 'hubs' && c === 'tuya' && method === 'POST') {
+      const { hub } = await hubFor(user, b);
+      need((hub.features || []).includes('tuya'), 409, 'Huben må oppdateres først');
+      const id = String(body.deviceId || '').trim(), key = String(body.localKey || '').trim(), ip = String(body.ip || '').trim();
+      need(/^[A-Za-z0-9]{10,32}$/.test(id) && key.length === 16, 400, 'Sjekk enhets-ID og lokal nøkkel (16 tegn)');
+      need(!ip || /^(\d{1,3}\.){3}\d{1,3}$/.test(ip), 400, 'Ugyldig IP-adresse');
+      // Nøkkelen slettes fra serveren så snart huben har hentet den, og vises aldri igjen.
+      await queue(user, hub.id, null, 'tuya_add', { id, key, ip, scale: Number(body.scale) || 1 });
+      await audit(user.id, 'tuya-lagt-til', hub.id); return { ok: true };
     }
     if (a === 'devices') {
       const { hub, home: h } = await hubFor(user, b);
@@ -96,11 +121,18 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
         }
         return { ok: true };
       }
+      if (d === 'plan' && method === 'POST') {
+        const plan = validPlan(body);
+        need(plan, 400, 'Sjekk klokkeslett (07:00) og temperaturer');
+        need(CLIMATE.includes(dev.kind || dev.auto_kind), 400, 'Enheten har ikke temperaturstyring');
+        await sql('update devices set plan=$3, plan_state=null where hub_id=$1 and ieee=$2', [hub.id, c, JSON.stringify(plan)]);
+        await audit(user.id, 'tidsplan', hub.id, { ieee: c }); return { ok: true };
+      }
       if (method === 'DELETE') { await queue(user, hub.id, c, 'remove'); await audit(user.id, 'enhet-fjernet', hub.id, { ieee: c }); return { ok: true }; }
       if (d === 'setpoint' && method === 'POST') {
         const v = Math.round(Number(body.value) * 2) / 2;
         need(v >= MIN_SP && v <= MAX_SP, 400, `Temperaturen må være ${MIN_SP}–${MAX_SP} °C`);
-        need(['termostat', 'viftekonvektor'].includes(dev.kind || dev.auto_kind), 400, 'Enheten har ikke temperaturstyring');
+        need(CLIMATE.includes(dev.kind || dev.auto_kind), 400, 'Enheten har ikke temperaturstyring');
         await sql("update commands set status='expired' where hub_id=$1 and ieee=$2 and type='setpoint' and status='queued'", [hub.id, c]);
         await queue(user, hub.id, c, 'setpoint', { value: v }); await audit(user.id, 'settpunkt', hub.id, { ieee: c, value: v });
         return { ok: true };
@@ -126,6 +158,30 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
         const key = [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join('');
         await sql("insert into settings(key,value) values('enroll',$1) on conflict(key) do update set value=$1", [await sha(key)]);
         await audit(user.id, 'ny-registreringsnokkel', null); return { key };
+      }
+      if (b === 'releases' && c === 'fetch' && method === 'POST') {
+        const r = await fetchFn(RELEASE_URL, { signal: AbortSignal.timeout(10000) });
+        need(r.ok, 404, 'Fant ingen ny versjon på GitHub');
+        const m = await r.json();
+        need(/^\d+\.\d+\.\d+$/.test(m.version || '') && String(m.url).startsWith('https://github.com/hans593/cube/') && /^[0-9a-f]{64}$/.test(m.sha256 || '') && /^[A-Za-z0-9+/=]{80,100}$/.test(m.signature || ''), 502, 'Ugyldig versjonsfil');
+        await sql('insert into releases(version,url,sha256,signature) values($1,$2,$3,$4) on conflict(version) do nothing', [m.version, m.url, m.sha256, m.signature]);
+        await audit(user.id, 'versjon-hentet', null, { version: m.version }); return { version: m.version };
+      }
+      // Ukentlig gjennomgang med Claude. Av til ANTHROPIC_API_KEY er satt.
+      if (b === 'review' && method === 'POST') {
+        need(review, 503, 'Claude er ikke koblet til ennå');
+        const h = await home(user, body.homeId);
+        const rows = await sql(`select d.hub_id, d.ieee, (d.state->>'setpoint')::float setpoint, avg(r.temp)::float temp, avg(r.outdoor)::float outdoor,
+          avg(case when r.heating then 1 else 0 end)::float heating from devices d join hubs b on b.id=d.hub_id join readings r on r.hub_id=d.hub_id and r.ieee=d.ieee
+          where b.home_id=$1 and r.at > $2 and d.state->>'setpoint' is not null group by d.hub_id, d.ieee, d.state`, [h.id, at(-7 * 86400000)]);
+        const list = rows.map((x, i) => ({ nr: i + 1, setpoint: x.setpoint, temp: x.temp, outdoor: x.outdoor, heating: x.heating }));
+        const found = list.length ? await review(list) : [];
+        for (const s of found) {
+          const x = rows[s.nr - 1];
+          await sql("update suggestions set status='avvist' where hub_id=$1 and ieee=$2 and status='venter'", [x.hub_id, x.ieee]);
+          await sql("insert into suggestions(hub_id,ieee,value,reason,source) values($1,$2,$3,$4,'claude')", [x.hub_id, x.ieee, s.value, s.reason]);
+        }
+        await audit(user.id, 'gjennomgang', null, { home: h.id, forslag: found.length }); return { count: found.length };
       }
       if (b === 'releases' && method === 'POST') {
         need(/^\d+\.\d+\.\d+$/.test(body.version || ''), 400, 'Versjon skal være på formen 1.2.3');
@@ -159,7 +215,8 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
     }
     need(path === '/hub/sync', 404, 'Finnes ikke');
     const hub = await one('select * from hubs where id=$1 and secret_hash=$2', [id, hash]); need(hub, 401, 'Ukjent hub');
-    await sql('update hubs set last_seen=$2, version=$3 where id=$1', [id, at(), String(body.version || '').slice(0, 20)]);
+    await sql('update hubs set last_seen=$2, version=$3, features=$4 where id=$1', [id, at(), String(body.version || '').slice(0, 20),
+      JSON.stringify((Array.isArray(body.features) ? body.features : []).filter(f => f === 'tuya' || f === 'zwave'))]);
     if (body.button === true && !hub.home_id) await sql('update hubs set claim_until=$2 where id=$1', [id, at(600000)]);
     for (const r of (body.results || []).slice(0, 50)) await sql('update commands set status=$3, error=$4 where id=$1 and hub_id=$2', [Number(r.id) || 0, id, r.ok ? 'done' : 'failed', r.error ? String(r.error).slice(0, 200) : null]);
 
@@ -180,7 +237,7 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
           const state = d.state && typeof d.state === 'object' ? d.state : {};
           await sql(`insert into devices(hub_id,ieee,protocol,vendor,model,auto_kind,state,updated) values($1,$2,$3,$4,$5,$6,$7,$8)
             on conflict(hub_id,ieee) do update set vendor=$4, model=$5, auto_kind=$6, state=$7, updated=$8`,
-            [id, d.ieee, d.protocol === 'zwave' ? 'zwave' : 'zigbee', d.vendor || null, d.model || null, KINDS.includes(d.kind) ? d.kind : 'annet', JSON.stringify(state), at()]);
+            [id, d.ieee, ['zwave', 'tuya'].includes(d.protocol) ? d.protocol : 'zigbee', d.vendor || null, d.model || null, KINDS.includes(d.kind) ? d.kind : 'annet', JSON.stringify(state), at()]);
           if (typeof state.temp === 'number') {
             const recent = await one('select 1 from readings where hub_id=$1 and ieee=$2 and at>$3', [id, d.ieee, at(-290000)]);
             if (!recent) await sql('insert into readings(hub_id,ieee,at,temp,setpoint,heating,outdoor) values($1,$2,$3,$4,$5,$6,$7)', [id, d.ieee, at(), state.temp, state.setpoint ?? null, state.heating ?? null, outside]);
@@ -190,13 +247,31 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
           if (!seen.includes(old.ieee)) await sql('delete from devices where hub_id=$1 and ieee=$2', [id, old.ieee]);
       }
     }
+    if (hub.home_id) await runPlans(id, outside);
     // Gamle kommandoer utføres ikke: en hub som har vært borte skal ikke plutselig endre temperaturen.
-    await sql("update commands set status='expired' where hub_id=$1 and status='queued' and created < now() - interval '10 minutes'", [id]);
+    await sql("update commands set status='expired', payload='{}' where hub_id=$1 and status='queued' and created < now() - interval '10 minutes'", [id]);
     const commands = hub.home_id ? await sql("update commands set status='sent' where hub_id=$1 and status='queued' returning id,ieee,type,payload", [id]) : [];
     commands.sort((a, b) => a.id - b.id);
+    for (const c of commands) if (c.type === 'tuya_add') await sql("update commands set payload='{}' where id=$1", [c.id]);
     const update = hub.target_version && hub.target_version !== body.version ? await one('select version,url,sha256,signature from releases where version=$1', [hub.target_version]) : null;
     const watched = hub.watched_until && new Date(hub.watched_until) > now();
     return { claimed: !!hub.home_id, commands, update, nextSeconds: watched || !hub.home_id ? 5 : idleSeconds };
+  }
+
+  // Tidsplanene sjekkes hver gang huben melder seg. Kommando sendes bare når perioden skifter,
+  // så en manuell endring varer til neste skifte.
+  async function runPlans(hubId, outside) {
+    for (const d of await sql("select * from devices where hub_id=$1 and plan->>'on'='true'", [hubId])) {
+      if (!CLIMATE.includes(d.kind || d.auto_kind)) continue;
+      const history = await sql('select at,temp,heating from readings where hub_id=$1 and ieee=$2 and at>$3 order by at', [hubId, d.ieee, at(-14 * 86400000)]);
+      const lead = leadMinutes({ temp: d.state?.temp, comfort: d.plan.comfort, rate: learnRate(history), outdoor: outside });
+      let next = phase(d.plan, minutesOfDay(now()), lead);
+      // Har forvarmingen startet, går den ikke tilbake selv om rommet blir varmere.
+      if (d.plan_state === 'comfort' && next === 'eco' && phase(d.plan, minutesOfDay(now()), 360) === 'comfort' && phase(d.plan, minutesOfDay(now()), 0) === 'eco') next = 'comfort';
+      if (next === d.plan_state) continue;
+      await sql('update devices set plan_state=$3 where hub_id=$1 and ieee=$2', [hubId, d.ieee, next]);
+      await sql("insert into commands(hub_id,ieee,type,payload,actor) values($1,$2,'setpoint',$3,'tidsplan')", [hubId, d.ieee, JSON.stringify({ value: d.plan[next] })]);
+    }
   }
 
   return async function handle(req) {

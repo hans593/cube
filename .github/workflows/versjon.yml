@@ -1,0 +1,31 @@
+# Lager en signert oppdatering til huben. Privatnøkkelen ligger bare i GitHub-hemmeligheten CUBE_RELEASE_KEY.
+name: Ny hubversjon
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Versjon, f.eks. 0.2.0
+        required: true
+permissions:
+  contents: write
+jobs:
+  versjon:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Pakk og signer
+        env:
+          KEY: ${{ secrets.CUBE_RELEASE_KEY }}
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -n "$KEY" ] || { echo "CUBE_RELEASE_KEY mangler"; exit 1; }
+          umask 077; printf '%s\n' "$KEY" > "$RUNNER_TEMP/key.pem"
+          CUBE_RELEASE_KEY="$RUNNER_TEMP/key.pem" node scripts/sign-release.mjs "$VERSION" > ut.json
+          rm "$RUNNER_TEMP/key.pem"
+          node -e 'const m=require("./ut.json"),v=process.env.VERSION; require("fs").writeFileSync("manifest.json", JSON.stringify({version:m.version, url:`https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download/v${v}/cube-agent-${v}.tar.gz`, sha256:m.sha256, signature:m.signature}))'
+          gh release create "v$VERSION" "dist/cube-agent-$VERSION.tar.gz" manifest.json --title "Hub $VERSION" --notes "Signert oppdatering"

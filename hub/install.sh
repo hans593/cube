@@ -68,11 +68,12 @@ echo "== Cube-program"
 mkdir -p /opt/cube/releases /opt/cube/state /etc/cube
 v=$(cat "$here/VERSION")
 rm -rf "/opt/cube/releases/$v"; mkdir -p "/opt/cube/releases/$v"
-cp "$here"/{agent.js,package.json,package-lock.json,VERSION} "/opt/cube/releases/$v/"
+cp "$here"/{agent.js,tuya.js,zwave.js,package.json,package-lock.json,VERSION} "/opt/cube/releases/$v/"
 (cd "/opt/cube/releases/$v" && npm ci --omit=dev --no-audit --no-fund)
 ln -sfn "/opt/cube/releases/$v" /opt/cube/current
 install -m 755 "$here/boot.sh" /opt/cube/boot.sh
 install -m 755 "$here/cube-claim" /usr/local/bin/cube-claim
+install -m 755 "$here/cube-zwave" /usr/local/bin/cube-zwave
 [ -f "$here/release.pub" ] && install -m 644 "$here/release.pub" /etc/cube/release.pub
 
 if [ ! -f /etc/cube/agent.json ]; then

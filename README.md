@@ -13,7 +13,7 @@ Testet lokalt: server og hubprogram mot ekte Postgres (PGlite) og ekte MQTT-megl
 
 **Ikke testet:** ekte Neon, innlogging med Neon Auth, ekte hub, `install.sh`, funksjonsknappen, OTA på hub, mobil (iOS/Android).
 
-**Ikke bygget ennå:** Tuya Wi-Fi, Z-Wave, forvarming, skjerm for forslag (API-et finnes), Claude-kobling.
+**Bygget, men ikke testet mot ekte utstyr:** Tuya Wi-Fi, Z-Wave (`cube-zwave` på huben), forvarming, signert fjernoppdatering. Claude-gjennomgang er klargjort, men av (`ANTHROPIC_API_KEY` er ikke satt).
 
 ## Se appen
     cd app && npm install && npx expo start --web      # uten adresser: demo
@@ -61,3 +61,14 @@ npx expo start --web
 ```
 
 `localhost` er tillatt i innloggingen for testing. Slå det av før kunder tar det i bruk.
+
+## Fjernoppdatering
+
+Én gang: `openssl genpkey -algorithm ed25519 -out cube-release.pem`. Den offentlige delen (`openssl pkey -in cube-release.pem -pubout`) legges i `hub/release.pub`.
+Hele privatfila legges i GitHub-hemmeligheten `CUBE_RELEASE_KEY` og tas vare på utenfor repoet.
+Deretter: Actions → «Ny hubversjon» → versjon. I appen: Admin → «Se etter ny versjon» → «Rull ut».
+Oppdateringen bytter bare Cube-programmet, ikke Linux eller Zigbee2MQTT.
+
+## Oppdatere huben for hånd
+
+`cd /root/cube && git pull && bash hub/install.sh`

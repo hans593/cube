@@ -30,7 +30,8 @@ export function verifyUpdate(buf, update, publicKeyPem) {
   return crypto.verify(null, Buffer.from(update.version + '\n' + update.sha256), publicKeyPem, Buffer.from(update.signature, 'base64'));
 }
 
-export async function createAgent({ config, mqtt, fetchFn = fetch, log = console.log, installUpdate }) {
+export async function createAgent({ config, mqtt, fetchFn = fetch, log = console.log, installUpdate, adapters = {} }) {
+  const extra = Object.values(adapters);
   const devices = new Map(), states = new Map();
   let listed = false, button = false, results = [], failedVersion = null;
   const base = config.baseTopic || 'zigbee2mqtt';
@@ -52,6 +53,9 @@ export async function createAgent({ config, mqtt, fetchFn = fetch, log = console
   };
 
   async function run(c) {
+    const adapter = extra.find(a => a.handles(c));
+    if (adapter) return adapter.run(c);
+    if (/^(tuya|zwave)/.test(c.type)) throw new Error('ikke slått på i huben');
     if (c.type === 'permit_join') return mqtt.publishAsync(base + '/bridge/request/permit_join', JSON.stringify({ time: Math.min(Number(c.payload.seconds) || 254, 254) }));
     const d = devices.get(c.ieee); if (!d) throw new Error('ukjent enhet');
     if (c.type === 'remove') return mqtt.publishAsync(base + '/bridge/request/device/remove', JSON.stringify({ id: c.ieee }));
@@ -69,7 +73,8 @@ export async function createAgent({ config, mqtt, fetchFn = fetch, log = console
     async sync() {
       const sent = results, pressed = button;
       const list = [...devices.values()].map(d => summarize(d, states.get(d.friendly_name)));
-      const res = await post('/hub/sync', { version: config.version, button: pressed, results: sent, devices: list, complete: listed });
+      for (const a of extra) list.push(...a.list());
+      const res = await post('/hub/sync', { version: config.version, button: pressed, results: sent, devices: list, complete: listed && extra.every(a => a.ready()), features: Object.keys(adapters) });
       results = results.slice(sent.length); if (pressed) button = false;
       for (const c of res.commands || []) {
         try { await run(c); results.push({ id: c.id, ok: true }); }
@@ -104,7 +109,12 @@ async function main() {
     console.log('Oppdatert til ' + u.version + ', starter på nytt'); process.exit(0);
   };
 
-  const agent = await createAgent({ config, mqtt, installUpdate });
+  // Tilleggene skal aldri kunne stoppe Zigbee-styringen.
+  const adapters = {};
+  try { const { createTuya } = await import('./tuya.js'); adapters.tuya = await createTuya({ file: path.join(dir, 'tuya.json') }); } catch (e) { console.log('Tuya: ' + e.message); }
+  const zw = path.join(dir, 'zwave.json');
+  if (fs.existsSync(zw)) try { const { createZwave } = await import('./zwave.js'); adapters.zwave = await createZwave({ config: JSON.parse(fs.readFileSync(zw, 'utf8')) }); } catch (e) { console.log('Z-Wave: ' + e.message); }
+  const agent = await createAgent({ config, mqtt, installUpdate, adapters });
   // Funksjonsknappen: GPIO3_A0, aktiv lav. Virker den ikke, kan «cube-claim» kjøres i stedet.
   const gpio = spawn('gpiomon', ['-c', 'gpiochip3', '-e', 'falling', '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
   gpio.stdout.on('data', () => agent.pressButton());
