@@ -116,9 +116,10 @@ export function Settings({ home, run, isDemo, onSignOut }) {
   );
 }
 
-export function Admin({ data, run }) {
+export function Admin({ data, run, onKey }) {
   const [version, setVersion] = useState(null);
   const [open, setOpen] = useState(null);
+  const [key, setKey] = useState('');
   if (!data) return <T mut>Henter …</T>;
   const v = version || data.releases[0]?.version;
   return (
@@ -140,6 +141,12 @@ export function Admin({ data, run }) {
           {open === h.id && data.homes.flatMap(home => home.devices.filter(d => d.hubId === h.id).map(d => <Device key={d.ieee} d={d} home={home} run={run} />))}
         </Card>
       ))}
+      <Title>Ny hub</Title>
+      <Card>
+        <T mut>Installasjonen på en ny hub spør etter en registreringsnøkkel. Den vises bare her og nå, og en ny nøkkel gjør den gamle ugyldig.</T>
+        {!!key && <T style={{ fontSize: 17 }}>{key}</T>}
+        <Confirm label="Lag registreringsnøkkel" question="Lage ny nøkkel?" onYes={async () => { const r = await onKey(); if (r) setKey(r.key); }} />
+      </Card>
       <Title>Logg</Title>
       <Card>{data.log.slice(0, 20).map(l => <T key={l.id} mut>{new Date(l.at).toLocaleString('nb-NO')} · {l.action}{l.hub_id ? ' · ' + l.hub_id : ''}</T>)}{!data.log.length && <T mut>Ingenting ennå.</T>}</Card>
     </View>

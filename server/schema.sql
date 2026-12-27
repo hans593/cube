@@ -27,6 +27,9 @@ create index if not exists readings_i on readings (hub_id, ieee, at);
 create table if not exists releases (
   version text primary key, url text not null, sha256 text not null, signature text not null,
   created timestamptz not null default now());
+-- Hvem som er admin, og hash av registreringsnøkkelen for nye huber (nøkkelen selv lagres ikke).
+create table if not exists admins (user_id text primary key);
+create table if not exists settings (key text primary key, value text not null);
 -- Klargjort for Claude: forslag lagres, og et menneske godkjenner. Ingen AI er koblet til.
 create table if not exists suggestions (
   id serial primary key, hub_id text not null, ieee text not null, value real not null,

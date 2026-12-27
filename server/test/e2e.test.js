@@ -18,7 +18,7 @@ test('hele løpet fra knappetrykk til settpunkt', async t => {
   const db = new PGlite(); await db.exec(fs.readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
   const sql = async (q, p = []) => (await db.query(q, p)).rows;
   let clock = Date.now();
-  const app = createApp({ sql, verify: async t => (t ? { sub: t } : null), adminIds: ['sjef'], enrollKey: 'enroll', now: () => new Date(clock), outdoor: async () => -4 });
+  const app = createApp({ sql, verify: async t => (t ? { sub: t } : null), now: () => new Date(clock), outdoor: async () => -4 });
   const call = async (user, method, path, body) => {
     const r = await app(new Request('https://x' + path, { method, headers: { authorization: 'Bearer ' + user }, body: body && JSON.stringify(body) }));
     return { status: r.status, body: await r.json() };
@@ -32,8 +32,11 @@ test('hele løpet fra knappetrykk til settpunkt', async t => {
   await z2m.publishAsync('zigbee2mqtt/bridge/devices', JSON.stringify([{ type: 'Coordinator', ieee_address: '0x0' }, thermostat]), { retain: true });
   await z2m.publishAsync('zigbee2mqtt/0xaaa', JSON.stringify({ local_temperature: 20.5, current_heating_setpoint: 21, battery: 90, running_state: 'heat' }), { retain: true });
 
+  await db.exec("insert into admins values('sjef')");
+  assert.equal((await call('kari', 'POST', '/api/admin/enroll-key')).status, 403);
+  const enrollKey = (await call('sjef', 'POST', '/api/admin/enroll-key')).body.key;
   const hubId = 'CUBE-12AB-34CD';
-  const agent = await createAgent({ config: { server: 'https://x', hubId, secret: 's'.repeat(40), enrollKey: 'enroll', version: '0.1.0' }, mqtt: agentMqtt, log: () => {}, fetchFn: (u, o) => app(new Request(u, o)) });
+  const agent = await createAgent({ config: { server: 'https://x', hubId, secret: 's'.repeat(40), enrollKey, version: '0.1.0' }, mqtt: agentMqtt, log: () => {}, fetchFn: (u, o) => app(new Request(u, o)) });
   await sleep(200);
   await agent.register(); await agent.sync();
 

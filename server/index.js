@@ -26,6 +26,4 @@ async function sql(query, params = []) {
   if (!r.ok) throw new Error('sql ' + r.status);
   return (await r.json()).rows;
 }
-// Uten registreringsnøkkel kan hvem som helst melde inn falske huber, så den er påkrevd i drift.
-if (!env.ENROLL_KEY) throw new Error('ENROLL_KEY mangler');
-export default { fetch: createApp({ sql, verify, adminIds: list(env.ADMIN_IDS), origins: list(env.ALLOWED_ORIGINS), enrollKey: env.ENROLL_KEY, idleSeconds: Number(env.IDLE_SECONDS) || 60 }) };
+export default { fetch: createApp({ sql, verify, origins: list(env.ALLOWED_ORIGINS), idleSeconds: Number(env.IDLE_SECONDS) || 60 }) };

@@ -59,7 +59,7 @@ export default function App() {
             {tab === 'rom' && <Rooms home={home} run={run} />}
             {tab === 'legg' && <AddScreen home={home} run={run} />}
             {tab === 'innst' && <Settings home={home} run={run} isDemo={isDemo} onSignOut={async () => { await signOut(); setSignedIn(false); setHomes([]); setMe(null); }} />}
-            {tab === 'admin' && me?.admin && <Admin data={overview} run={run} />}
+            {tab === 'admin' && me?.admin && <Admin data={overview} run={run} onKey={() => api('POST', '/api/admin/enroll-key').catch(e => (setError(e.message), null))} />}
           </>}
         </ScrollView>
         {signedIn && <Row style={{ justifyContent: 'space-around', margin: 10, padding: 6, borderRadius: 24, borderWidth: 1, borderColor: '#ffffff14', backgroundColor: '#101614' }}>

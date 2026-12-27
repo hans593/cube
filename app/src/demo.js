@@ -44,6 +44,7 @@ export async function demo(method, path, body = {}) {
   }
   if (a === 'admin' && b === 'overview') return copy({ hubs: db.homes.flatMap(h => h.hubs.map(x => ({ ...x, home: h.name, devices: h.devices.filter(y => y.hubId === x.id).length }))), releases: db.releases, homes: db.homes, log: db.log });
   if (a === 'admin' && b === 'rollout') { for (const h of db.homes) for (const x of h.hubs) if (body.hubIds.includes(x.id)) x.version = body.version; log('utrulling ' + body.version); }
+  if (a === 'admin' && b === 'enroll-key') return { key: 'demo-0000' };
   if (a === 'admin' && b === 'releases') db.releases.unshift({ version: body.version });
   return { ok: true };
 }

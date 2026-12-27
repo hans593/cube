@@ -3,7 +3,7 @@
 export const MIN_SP = 5, MAX_SP = 30;
 const KINDS = ['termostat', 'viftekonvektor', 'repeater', 'styringsenhet', 'annet'];
 
-export function createApp({ sql, verify, adminIds = [], enrollKey = '', idleSeconds = 60, origins = [], outdoor = fetchOutdoor, now = () => new Date() }) {
+export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor = fetchOutdoor, now = () => new Date() }) {
   const one = async (q, p) => (await sql(q, p))[0];
   const audit = (actor, action, hub, detail = {}) => sql('insert into audit(actor,action,hub_id,detail) values($1,$2,$3,$4)', [actor, action, hub, JSON.stringify(detail)]);
   const at = (ms = 0) => new Date(now().getTime() + ms).toISOString();
@@ -121,6 +121,12 @@ export function createApp({ sql, verify, adminIds = [], enrollKey = '', idleSeco
         const hubs = await sql('select h.id,h.version,h.target_version,h.last_seen,h.home_id,m.name home, m.admin_access, (select count(*)::int from devices d where d.hub_id=h.id) devices from hubs h left join homes m on m.id=h.home_id order by h.created');
         return { hubs: hubs.map(h => ({ ...h, home: h.admin_access === false ? '(privat)' : h.home, online: online(h) })), releases: await sql('select version,created from releases order by created desc'), homes: await homesOf(user, true), log: await sql('select * from audit order by id desc limit 50') };
       }
+      // Ny nøkkel for registrering av huber. Vises bare denne ene gangen; den gamle slutter å virke.
+      if (b === 'enroll-key' && method === 'POST') {
+        const key = [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join('');
+        await sql("insert into settings(key,value) values('enroll',$1) on conflict(key) do update set value=$1", [await sha(key)]);
+        await audit(user.id, 'ny-registreringsnokkel', null); return { key };
+      }
       if (b === 'releases' && method === 'POST') {
         need(/^\d+\.\d+\.\d+$/.test(body.version || ''), 400, 'Versjon skal være på formen 1.2.3');
         need(/^https:\/\//.test(body.url || '') && /^[0-9a-f]{64}$/.test(body.sha256 || '') && /^[A-Za-z0-9+/=]{80,100}$/.test(body.signature || ''), 400, 'Mangler https-adresse, sha256 eller signatur');
@@ -147,7 +153,8 @@ export function createApp({ sql, verify, adminIds = [], enrollKey = '', idleSeco
     if (path === '/hub/register') {
       const have = await one('select secret_hash from hubs where id=$1', [id]);
       if (have) { need(have.secret_hash === hash, 409, 'ID-en er i bruk'); return { ok: true }; }
-      need(!enrollKey || req.headers.get('x-enroll-key') === enrollKey, 401, 'Feil registreringsnøkkel');
+      const enroll = await one("select value from settings where key='enroll'");
+      need(enroll && enroll.value === await sha(req.headers.get('x-enroll-key') || ''), 401, 'Feil registreringsnøkkel');
       await sql('insert into hubs(id,secret_hash) values($1,$2)', [id, hash]); return { ok: true };
     }
     need(path === '/hub/sync', 404, 'Finnes ikke');
@@ -208,7 +215,7 @@ export function createApp({ sql, verify, adminIds = [], enrollKey = '', idleSeco
       need(path.startsWith('/api/'), 404, 'Finnes ikke');
       const t = await verify((req.headers.get('authorization') || '').replace(/^Bearer\s*/, ''));
       need(t?.sub, 401, 'Logg inn på nytt');
-      return reply(await api({ id: t.sub, email: t.email, admin: adminIds.includes(t.sub) }, req.method, path, body));
+      return reply(await api({ id: t.sub, email: t.email, admin: !!(await one('select 1 as x from admins where user_id=$1', [t.sub])) }, req.method, path, body));
     } catch (e) {
       if (e.status) return reply({ error: e.message }, e.status);
       console.error(e.message); return reply({ error: 'Noe gikk galt' }, 500);

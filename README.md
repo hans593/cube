@@ -21,8 +21,9 @@ Testet lokalt: server og hubprogram mot ekte Postgres (PGlite) og ekte MQTT-megl
 ## Sette i drift (krever ditt ja)
 1. Nytt Neon-prosjekt «cube». Kjør `server/schema.sql`. Slå på Neon Auth.
 2. Deploy `server/index.js` som Neon Function med miljøvariablene:
-   `DATABASE_URL`, `NEON_AUTH_BASE_URL`, `NEON_AUTH_JWKS_URL`, `ENROLL_KEY` (lang tilfeldig streng),
-   `ADMIN_IDS` (din bruker-ID fra Neon Auth), `ALLOWED_ORIGINS` (adressen til appen), evt. `IDLE_SECONDS`.
+   `DATABASE_URL`, `NEON_AUTH_BASE_URL`, `NEON_AUTH_JWKS_URL`, `ALLOWED_ORIGINS` (adressen til appen), evt. `IDLE_SECONDS`.
+   Admin: `insert into admins select id from neon_auth."user" where email='din@epost';` etter at du har laget bruker.
+   Registreringsnøkkel til nye huber lages i appen under Admin.
 3. Appen bygges med `EXPO_PUBLIC_API_URL` og `EXPO_PUBLIC_AUTH_URL` (adresser, ikke hemmeligheter):
    `npx expo export -p web`, og legg `dist/` på GitHub Pages eller Netlify. Legg adressen inn som trusted domain i Neon Auth.
 4. Hub: følg `docs/flashing.md`, så `bash hub/install.sh`.
@@ -43,3 +44,20 @@ så regn med at Neons gratisplan går tom i løpet av måneden.
 
 ## Aldri i git
 Nøkler, `configuration.yaml` fra huben, `coordinator_backup.json`, `radio-backup/`, bildefiler og firmware.
+
+## Kjører nå (Neon-prosjekt «cube», Frankfurt)
+
+Adressene under er ikke hemmeligheter.
+
+- Server: `https://br-blue-dew-bhmlhcfg-api.compute.c-10.eu-central-1.aws.neon.tech`
+- Innlogging: `https://ep-gentle-forest-bh9vq4uo.neonauth.c-10.eu-central-1.aws.neon.tech/neondb/auth`
+
+Start appen mot disse (PowerShell, i mappen `app`):
+
+```
+$env:EXPO_PUBLIC_API_URL="https://br-blue-dew-bhmlhcfg-api.compute.c-10.eu-central-1.aws.neon.tech"
+$env:EXPO_PUBLIC_AUTH_URL="https://ep-gentle-forest-bh9vq4uo.neonauth.c-10.eu-central-1.aws.neon.tech/neondb/auth"
+npx expo start --web
+```
+
+`localhost` er tillatt i innloggingen for testing. Slå det av før kunder tar det i bruk.
