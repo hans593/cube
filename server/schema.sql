@@ -45,3 +45,4 @@ alter table devices add column if not exists controls jsonb not null default '[]
 alter table hubs add column if not exists console jsonb;
 alter table hubs add column if not exists console_until timestamptz;
 alter table hubs add column if not exists claim_ip text;
+alter table hubs add column if not exists reset boolean not null default false;

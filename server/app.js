@@ -89,19 +89,21 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
       await home(user, r.home_id); await sql('delete from rooms where id=$1', [r.id]); return { ok: true };
     }
     // Huber på samme nett som deg der knappen nettopp er trykket.
-    if (a === 'nearby' && method === 'GET') return { hubs: user.net ? (await sql('select id from hubs where home_id is null and claim_until>$1 and claim_ip=$2 order by id', [at(), user.net])).map(h => h.id) : [] };
+    if (a === 'nearby' && method === 'GET') return { hubs: user.net ? (await sql('select id from hubs where home_id is null and reset=false and claim_until>$1 and claim_ip=$2 order by id', [at(), user.net])).map(h => h.id) : [] };
     if (a === 'claim' && method === 'POST') {
       const h = await home(user, body.homeId);
       const id = String(body.hubId || '').trim().toUpperCase();
       // Atomisk: virker bare når knappen på huben nylig er trykket og ingen eier den.
-      const hit = await one('update hubs set home_id=$1, claim_until=null, claim_ip=null where id=$2 and home_id is null and claim_until>$3 returning id', [h.id, id, at()]);
+      const hit = await one('update hubs set home_id=$1, claim_until=null, claim_ip=null where id=$2 and home_id is null and reset=false and claim_until>$3 returning id', [h.id, id, at()]);
       need(hit, 409, 'Fikk ikke lagt til. Sjekk ID, trykk på knappen på huben og prøv igjen innen 10 minutter.');
       await audit(user.id, 'hub-lagt-til', id); return { ok: true };
     }
     if (a === 'hubs' && method === 'DELETE') {
       const { hub } = await hubFor(user, b);
       await sql('update hubs set home_id=null, claim_until=null, console=null, console_until=null where id=$1', [hub.id]);
-      await sql('update devices set room_id=null, name=null, kind=null, plan=null, plan_state=null where hub_id=$1', [hub.id]);
+      // Huben tømmer seg selv før den kan legges til på nytt (hubversjon 0.6.0 og nyere).
+      if ((hub.features || []).includes('reset')) await sql('update hubs set reset=true where id=$1', [hub.id]);
+      await sql('delete from devices where hub_id=$1', [hub.id]);
       await sql("update commands set payload='{}' where hub_id=$1", [hub.id]);
       await sql("update commands set status='expired' where hub_id=$1 and status in ('queued','sent')", [hub.id]);
       await sql('delete from readings where hub_id=$1', [hub.id]);
@@ -253,7 +255,15 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
     need(path === '/hub/sync', 404, 'Finnes ikke');
     const hub = await one('select * from hubs where id=$1 and secret_hash=$2', [id, hash]); need(hub, 401, 'Ukjent hub');
     await sql('update hubs set last_seen=$2, version=$3, features=$4 where id=$1', [id, at(), String(body.version || '').slice(0, 20),
-      JSON.stringify((Array.isArray(body.features) ? body.features : []).filter(f => f === 'tuya' || f === 'zwave' || f === 'mqtt'))]);
+      JSON.stringify((Array.isArray(body.features) ? body.features : []).filter(f => f === 'tuya' || f === 'zwave' || f === 'mqtt' || f === 'reset'))]);
+    if (hub.reset) {
+      // Ferdig, eller satt tilbake til en hubversjon som ikke kan tømme seg.
+      if (body.resetDone === true || !(body.features || []).includes('reset')) await sql('update hubs set reset=false where id=$1', [id]);
+      else {
+        const next = hub.target_version && hub.target_version !== body.version ? await one('select version,url,sha256,signature from releases where version=$1', [hub.target_version]) : null;
+        return { claimed: false, reset: true, commands: [], update: next, console: false, nextSeconds: 10 };
+      }
+    }
     if (body.button === true && !hub.home_id) await sql('update hubs set claim_until=$2, claim_ip=$3 where id=$1', [id, at(600000), netOf(req)]);
     for (const r of (body.results || []).slice(0, 50)) await sql('update commands set status=$3, error=$4 where id=$1 and hub_id=$2', [Number(r.id) || 0, id, r.ok ? 'done' : 'failed', r.error ? String(r.error).slice(0, 200) : null]);
 

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Platform, Pressable, SafeAreaView, ScrollView, StatusBar, Text, View } from 'react-native';
-import { api, isDemo, restore, signIn, signOut } from './src/api';
+import { api, forgot, isDemo, isRecovery, restore, setPassword, signIn, signOut } from './src/api';
 import { C } from './src/theme';
 import { Add, Button, Card, Input, Logo, Row, T } from './src/ui';
 import { AddScreen } from './src/add';
@@ -8,14 +8,41 @@ import { Admin, Rooms, Settings } from './src/screens';
 
 function Login({ done }) {
   const [email, setEmail] = useState(''), [pw, setPw] = useState(''), [err, setErr] = useState('');
-  const go = async create => { setErr(''); try { await signIn(email.trim(), pw, create); done(); } catch (e) { setErr(e.message); } };
+  const [info, setInfo] = useState('');
+  const go = async create => { setErr(''); setInfo(''); try { await signIn(email.trim(), pw, create); done(); } catch (e) { setErr(e.message); } };
+  const reset = async () => {
+    setErr(''); setInfo('');
+    if (!email.includes('@')) return setErr('Skriv e-postadressen din først.');
+    try { await forgot(email.trim()); setInfo('Finnes adressen, har vi sendt en lenke for å velge nytt passord.'); } catch (e) { setErr(e.message); }
+  };
   return (
     <Card>
       <T>Logg inn</T>
       <Input value={email} onChangeText={setEmail} placeholder="E-post" autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
       <Input value={pw} onChangeText={setPw} placeholder="Passord" secureTextEntry autoComplete="password" onSubmitEditing={() => go(false)} />
       {!!err && <T style={{ color: C.bad }}>{err}</T>}
+      {!!info && <T mut>{info}</T>}
       <Row><Button label="Logg inn" on onPress={() => go(false)} /><Button label="Ny bruker" onPress={() => go(true)} /></Row>
+      <Button label="Glemt passord?" onPress={reset} />
+    </Card>
+  );
+}
+
+function NewPassword({ done }) {
+  const [a, setA] = useState(''), [b, setB] = useState(''), [err, setErr] = useState('');
+  const save = async () => {
+    setErr('');
+    if (a.length < 8) return setErr('Minst 8 tegn.');
+    if (a !== b) return setErr('Passordene er ulike.');
+    try { await setPassword(a); done(); } catch (e) { setErr(e.message); }
+  };
+  return (
+    <Card>
+      <T>Velg nytt passord</T>
+      <Input value={a} onChangeText={setA} placeholder="Nytt passord" secureTextEntry autoComplete="new-password" />
+      <Input value={b} onChangeText={setB} placeholder="Gjenta passordet" secureTextEntry autoComplete="new-password" onSubmitEditing={save} />
+      {!!err && <T style={{ color: C.bad }}>{err}</T>}
+      <Button label="Lagre passord" on onPress={save} />
     </Card>
   );
 }
@@ -39,7 +66,8 @@ export default function App() {
   const [me, setMe] = useState(null), [homes, setHomes] = useState([]), [overview, setOverview] = useState(null);
   const [suggestions, setSuggestions] = useState([]);
   const [homeId, setHomeId] = useState(null), [tab, setTab] = useState('rom'), [error, setError] = useState('');
-  useEffect(() => { restore().then(setSignedIn); }, []);
+  const [newPw, setNewPw] = useState(isRecovery);
+  useEffect(() => { if (!newPw) restore().then(setSignedIn); }, [newPw]);
 
   const load = useCallback(async () => {
     try {
@@ -74,7 +102,8 @@ export default function App() {
         </Row>
         <ScrollView contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 30 }} keyboardShouldPersistTaps="handled">
           {!!error && <Card style={{ borderColor: C.bad }}><T style={{ color: C.bad }}>{error}</T><Button label="Lukk" onPress={() => setError('')} /></Card>}
-          {signedIn === false && <Login done={() => setSignedIn(true)} />}
+          {newPw && <NewPassword done={() => setNewPw(false)} />}
+          {!newPw && signedIn === false && <Login done={() => setSignedIn(true)} />}
           {signedIn && <>
             {tab !== 'admin' && me && <HomeBar homes={homes} home={home} pick={setHomeId} add={addHome} />}
             {me && !homes.length && tab !== 'admin' && <Card><T>Lag et hjem først med «+ Nytt hjem».</T></Card>}

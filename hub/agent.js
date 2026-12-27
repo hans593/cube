@@ -42,6 +42,17 @@ export async function createAgent({ config, mqtt, fetchFn = fetch, log = console
   const devices = new Map(), states = new Map();
   let listed = false, watched = false, info = null, map = null, coordinator = null; const messages = [];
   let button = false, results = [], failedVersion = null;
+  // Tilbakestilling ved ny eier. Lagres i en fil, så den fortsetter etter en omstart.
+  const marker = config.resetFile;
+  let resetting = !!marker && fs.existsSync(marker), resetRounds = 0;
+  const remember = on => { resetting = on; resetRounds = 0; if (marker) { if (on) fs.writeFileSync(marker, ''); else fs.rmSync(marker, { force: true }); } };
+  // Fjerner alle enheter. Z-Wave kan ikke fjernes uten at enheten selv er med, og blir derfor stående.
+  async function wipe() {
+    for (const d of devices.values()) await mqtt.publishAsync(base + '/bridge/request/device/remove', JSON.stringify({ id: d.ieee_address, force: resetRounds > 1 }));
+    for (const a of extra) if (a.prefix === 'tuya:') for (const d of a.list()) await a.run({ type: 'remove', ieee: d.ieee });
+    messages.length = 0; resetRounds++;
+  }
+  const empty = () => listed && !devices.size && extra.every(a => a.prefix !== 'tuya:' || !a.list().length);
   const base = config.baseTopic || 'zigbee2mqtt';
   mqtt.on('message', (topic, payload) => {
     if (!topic.startsWith(base + '/')) return;
@@ -96,11 +107,13 @@ export async function createAgent({ config, mqtt, fetchFn = fetch, log = console
     pressButton() { button = true; log('Knappen er trykket: huben kan legges til i 10 minutter'); },
     register: () => post('/hub/register', {}, config.enrollKey ? { 'x-enroll-key': config.enrollKey } : {}),
     async sync() {
-      const sent = results, pressed = button;
+      const sent = results, pressed = button, done = resetting && empty();
       const list = [...devices.values()].map(d => summarize(d, states.get(d.friendly_name)));
       for (const a of extra) list.push(...a.list());
-      const res = await post('/hub/sync', { version: config.version, button: pressed, results: sent, devices: list, complete: listed && extra.every(a => a.ready()), features: ['mqtt', ...Object.keys(adapters)], ...(watched ? { console: { info: info && { ...info, ieee: coordinator }, messages, map } } : {}) });
+      const res = await post('/hub/sync', { version: config.version, button: pressed, results: sent, devices: list, complete: listed && extra.every(a => a.ready()), features: ['mqtt', 'reset', ...Object.keys(adapters)], ...(done ? { resetDone: true } : {}), ...(watched ? { console: { info: info && { ...info, ieee: coordinator }, messages, map } } : {}) });
       watched = !!res.console;
+      if (done) { remember(false); log('Huben er tilbakestilt'); }
+      else if (res.reset) { if (!resetting) remember(true); await wipe(); }
       results = results.slice(sent.length); if (pressed) button = false;
       for (const c of res.commands || []) {
         try { await run(c); results.push({ id: c.id, ok: true }); }
@@ -117,6 +130,7 @@ export async function createAgent({ config, mqtt, fetchFn = fetch, log = console
 async function main() {
   const dir = '/etc/cube', root = '/opt/cube';
   const config = JSON.parse(fs.readFileSync(path.join(dir, 'agent.json'), 'utf8'));
+  config.resetFile = path.join(root, 'state/reset');
   config.version = fs.readFileSync(new URL('./VERSION', import.meta.url), 'utf8').trim();
   const { default: mqttLib } = await import('mqtt');
   const mqtt = await mqttLib.connectAsync(config.mqtt || 'mqtt://localhost');
