@@ -25,7 +25,7 @@ echo "== Zigbee2MQTT"
 z=/opt/zigbee2mqtt
 if [ ! -d $z ]; then
   git clone --depth 1 https://github.com/Koenkk/zigbee2mqtt.git $z
-  (cd $z && corepack enable && pnpm install --frozen-lockfile && pnpm run build)
+  (cd $z && export COREPACK_ENABLE_DOWNLOAD_PROMPT=0 && corepack enable && pnpm install --frozen-lockfile && pnpm run build)
 fi
 port=$(ls /dev/serial/by-id/*CP2102N* 2>/dev/null | head -1 || true)
 if [ ! -f $z/data/configuration.yaml ]; then
