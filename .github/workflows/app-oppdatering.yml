@@ -1,0 +1,28 @@
+# Sender endringer i appen ut til installerte APK-er (OTA). Gjør ingenting før appen er bygget første gang.
+name: App-oppdatering
+on:
+  push:
+    branches: [main]
+    paths: ['app/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ota:
+    runs-on: ubuntu-latest
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      EXPO_PUBLIC_API_URL: https://xopwfrytqrjchvexxfon.supabase.co/functions/v1/api
+      EXPO_PUBLIC_AUTH_URL: https://xopwfrytqrjchvexxfon.supabase.co/auth/v1
+      EXPO_PUBLIC_AUTH_KEY: sb_publishable_25_lOnydG3oQts_t_XMeIg_oYSL1uDw
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: |
+          [ -n "$EXPO_TOKEN" ] && grep -q projectId app.json || { echo "Appen er ikke satt opp ennå"; exit 0; }
+          npm ci && npx --yes eas-cli update --channel preview --environment preview --platform android --message "Oppdatering $GITHUB_SHA" --non-interactive

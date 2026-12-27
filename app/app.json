@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Cube",
+    "name": "SmartHeat",
     "slug": "cube",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -10,16 +10,18 @@
       "supportsTablet": true
     },
     "android": {
+      "package": "no.smartheat.cube",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "backgroundColor": "#143F32",
+        "foregroundImage": "./assets/android-icon-foreground.png"
       }
     },
     "web": {
       "favicon": "./assets/favicon.png",
       "output": "single"
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
     }
   }
 }

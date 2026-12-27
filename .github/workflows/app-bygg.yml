@@ -1,0 +1,56 @@
+# Bygger Android-appen (APK) hos Expo og legger fila på GitHub. Kjøres for hånd, og bare når noe i selve appskallet endres.
+name: App (APK)
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: '[ -n "$EXPO_TOKEN" ] || { echo "::error::EXPO_TOKEN mangler"; exit 1; }'
+      - run: npm ci && npm install -g eas-cli && sudo apt-get install -y -q expect
+      - name: Koble til Expo-prosjektet (første gang)
+        run: |
+          grep -q projectId app.json && exit 0
+          eas init --non-interactive --force
+          git config user.name github-actions && git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add app.json && git commit -m "Koble appen til Expo-prosjektet" && git push
+      # Første bygg må lage signeringsnøkkelen (lagres hos Expo). Det spørsmålet finnes bare i interaktiv modus.
+      - name: Start bygget
+        run: |
+          expect <<'X'
+          set timeout 900
+          spawn eas build --platform android --profile preview --no-wait
+          expect {
+            -re {Generate a new Android Keystore} { send "y\r"; exp_continue }
+            -re {\(Y/n\)} { send "y\r"; exp_continue }
+            timeout { puts "::error::Bygget ble ikke startet"; exit 1 }
+            eof
+          }
+          lassign [wait] pid id oserr code
+          exit $code
+          X
+      - name: Vent på APK-en og legg den ut
+        timeout-minutes: 90
+        run: |
+          while :; do
+            eas build:list --platform android --limit 1 --json --non-interactive > build.json
+            status=$(node -p 'require("./build.json")[0].status')
+            case "$status" in FINISHED) break ;; ERRORED|CANCELED) echo "::error::Bygget feilet hos Expo ($status)"; exit 1 ;; esac
+            sleep 60
+          done
+          curl -fsSL "$(node -p 'require("./build.json")[0].artifacts.buildUrl')" -o SmartHeat.apk
+          # --latest=false: hubene henter sin oppdatering fra «latest», og den må ikke flyttes hit.
+          gh release create "app-$GITHUB_RUN_NUMBER" SmartHeat.apk --latest=false --title "SmartHeat-appen $GITHUB_RUN_NUMBER" --notes "Android-app"

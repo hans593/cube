@@ -1,3 +1,4 @@
+import './store';
 import { demo } from './demo';
 // Ingen hemmeligheter her: bare adresser og den publiserbare nøkkelen. Uten dem kjører appen i demo.
 const API = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, ''), AUTH = process.env.EXPO_PUBLIC_AUTH_URL?.replace(/\/+$/, ''), KEY = process.env.EXPO_PUBLIC_AUTH_KEY;

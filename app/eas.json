@@ -1,0 +1,20 @@
+{
+  "cli": {
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "preview": {
+      "distribution": "internal",
+      "channel": "preview",
+      "autoIncrement": true,
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://xopwfrytqrjchvexxfon.supabase.co/functions/v1/api",
+        "EXPO_PUBLIC_AUTH_URL": "https://xopwfrytqrjchvexxfon.supabase.co/auth/v1",
+        "EXPO_PUBLIC_AUTH_KEY": "sb_publishable_25_lOnydG3oQts_t_XMeIg_oYSL1uDw"
+      }
+    }
+  }
+}
