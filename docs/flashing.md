@@ -34,7 +34,7 @@ python3 /root/cube2v0-haos/tools/radio/cube_radio.py flash efr32mg12 /root/cube-
 Ferdig når den melder «EZSP over ASH, version 7.5.0.0». **Ikke flash Z-Wave-brikken (ZGM130S): den kan ikke repareres.**
 
 ## Installere Cube-programmet
-Få repoet over til huben (`scp -r cube-hub root@<ip>:/root/`), så `cd /root/cube-hub && bash hub/install.sh`.
+Få repoet over til huben (`scp -r cube root@<ip>:/root/`), så `cd /root/cube && bash hub/install.sh`.
 
 ## Sikre SSH
 På PC-en (PowerShell): `ssh-keygen -t ed25519`, så
