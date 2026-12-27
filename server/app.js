@@ -175,7 +175,10 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
       need(user.admin, 403, 'Bare for admin');
       if (b === 'overview') {
         const hubs = await sql('select h.id,h.version,h.target_version,h.last_seen,h.home_id,m.name home, m.admin_access, (select count(*)::int from devices d where d.hub_id=h.id) devices from hubs h left join homes m on m.id=h.home_id order by h.created');
-        return { hubs: hubs.map(h => ({ ...h, home: h.admin_access === false ? '(privat)' : h.home, online: online(h) })), releases: await sql('select version,created from releases order by created desc'), homes: await homesOf(user, true), log: await sql('select * from audit order by id desc limit 50') };
+        const ids = (await homesOf(user, true)).map(h => h.id);
+        const last = await one("select at, detail from audit where action='gjennomgang' order by id desc limit 1");
+        const waiting = await sql("select s.id,s.value,s.reason,s.source,d.name,d.model,m.name home,(d.state->>'setpoint')::float setpoint from suggestions s join devices d on d.hub_id=s.hub_id and d.ieee=s.ieee join hubs b on b.id=s.hub_id join homes m on m.id=b.home_id where s.status='venter' and (m.admin_access or m.owner=$1) order by s.id", [user.id]);
+        return { review: { api: !!review, homes: ids, last: last ? { at: last.at, count: last.detail?.forslag ?? 0 } : null, waiting }, hubs: hubs.map(h => ({ ...h, home: h.admin_access === false ? '(privat)' : h.home, online: online(h) })), releases: await sql('select version,created from releases order by created desc'), homes: await homesOf(user, true), log: await sql('select * from audit order by id desc limit 50') };
       }
       // Ny nøkkel for registrering av huber. Vises bare denne ene gangen; den gamle slutter å virke.
       if (b === 'enroll-key' && method === 'POST') {

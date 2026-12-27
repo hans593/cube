@@ -347,6 +347,27 @@ export function Settings({ home, run, isDemo, onSignOut }) {
   );
 }
 
+// Samme kort enten forslagene kommer fra den planlagte oppgaven eller fra Claude API.
+function Review({ r, run }) {
+  return (
+    <View>
+      <Title>Claude-gjennomgang</Title>
+      <Card>
+        <T mut>{r.api ? 'Claude API er koblet til.' : 'Kjører som planlagt oppgave på Claude-kontoen, mandag natt.'}</T>
+        <T mut>{r.last ? `Sist kjørt ${new Date(r.last.at).toLocaleString('nb-NO')} · ${r.last.count} forslag` : 'Ikke kjørt ennå.'}</T>
+        {r.api && <Button label="Kjør nå" onPress={async () => { for (const homeId of r.homes) await run('POST', '/api/admin/review', { homeId }); }} />}
+      </Card>
+      {r.waiting.map(x => (
+        <Card key={x.id}>
+          <T style={{ fontWeight: '600' }}>{x.home}: {x.name || x.model} {x.setpoint != null ? num(x.setpoint) + '° → ' : ''}{num(x.value)}°</T>
+          <T mut>{x.reason}</T>
+          <Row><Button label="Godkjenn" on onPress={() => run('POST', '/api/suggestions/' + x.id, { approve: true })} /><Button label="Avvis" onPress={() => run('POST', '/api/suggestions/' + x.id, { approve: false })} /></Row>
+        </Card>
+      ))}
+    </View>
+  );
+}
+
 export function Admin({ data, run, onKey }) {
   const [version, setVersion] = useState(null);
   const [open, setOpen] = useState(null);
@@ -361,6 +382,7 @@ export function Admin({ data, run, onKey }) {
       <Title>Versjon for utrulling</Title>
       <Row style={{ flexWrap: 'wrap', marginBottom: 8 }}>{data.releases.map(r => <Button key={r.version} label={r.version} on={v === r.version} onPress={() => setVersion(r.version)} />)}{!data.releases.length && <T mut>Ingen versjoner ennå.</T>}</Row>
       <Button label="Se etter ny versjon" onPress={() => run('POST', '/api/admin/releases/fetch')} />
+      {data.review && <Review r={data.review} run={run} />}
       <Title>Huber</Title>
       {data.hubs.map(h => (
         <Card key={h.id}>
