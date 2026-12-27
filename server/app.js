@@ -2,7 +2,7 @@
 // createApp får database, innlogging og klokke utenfra, så alt kan testes uten Neon.
 import { checkHubs } from './varsel.js';
 import { checkValue, mqttCommand } from '../hub/controls.js';
-import { learnRate, leadMinutes, minutesOfDay, phase, validPlan } from './plan.js';
+import { learnRate, leadMinutes, minutesOfDay, validPlan, nextPhase } from './plan.js';
 export const MIN_SP = 5, MAX_SP = 30;
 // Hvilket nett forespørselen kommer fra. For IPv6 sammenlignes bare nettdelen (/64).
 function netOf(req) {
@@ -174,7 +174,7 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
         const plan = validPlan(body);
         need(plan, 400, 'Sjekk klokkeslett (07:00) og temperaturer');
         need(CLIMATE.includes(dev.kind || dev.auto_kind), 400, 'Enheten har ikke temperaturstyring');
-        await sql('update devices set plan=$3, plan_state=null where hub_id=$1 and ieee=$2', [hub.id, c, JSON.stringify(plan)]);
+        await sql('update devices set plan=$3, plan_state=null where hub_id=$1 and ieee=$2', [hub.id, c, JSON.stringify({ ...plan, saved: now().getTime() })]);
         await audit(user.id, 'tidsplan', hub.id, { ieee: c }); return { ok: true };
       }
       if (method === 'DELETE') { await queue(user, hub.id, c, 'remove'); await audit(user.id, 'enhet-fjernet', hub.id, { ieee: c }); return { ok: true }; }
@@ -268,7 +268,7 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
     need(path === '/hub/sync', 404, 'Finnes ikke');
     const hub = await one('select * from hubs where id=$1 and secret_hash=$2', [id, hash]); need(hub, 401, 'Ukjent hub');
     await sql('update hubs set last_seen=$2, version=$3, features=$4 where id=$1', [id, at(), String(body.version || '').slice(0, 20),
-      JSON.stringify((Array.isArray(body.features) ? body.features : []).filter(f => f === 'tuya' || f === 'zwave' || f === 'mqtt' || f === 'reset'))]);
+      JSON.stringify((Array.isArray(body.features) ? body.features : []).filter(f => f === 'tuya' || f === 'zwave' || f === 'mqtt' || f === 'reset' || f === 'plans'))]);
     if (hub.reset) {
       // Ferdig, eller satt tilbake til en hubversjon som ikke kan tømme seg.
       if (body.resetDone === true || !(body.features || []).includes('reset')) await sql('update hubs set reset=false where id=$1', [id]);
@@ -314,7 +314,11 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
     const console_ = !!hub.home_id && !!hub.console_until && new Date(hub.console_until) > now();
     if (console_ && body.console) await sql('update hubs set console=$2 where id=$1', [id, JSON.stringify(body.console).slice(0, 100000).length < 100000 ? JSON.stringify(body.console) : null]);
     if (!console_ && hub.console) await sql('update hubs set console=null where id=$1', [id]);
-    if (hub.home_id) await runPlans(id, outside);
+    // Nye huber kjører tidsplanene selv; eldre får dem fortsatt utført herfra.
+    let plans = [];
+    const local = Array.isArray(body.features) && body.features.includes('plans');
+    if (hub.home_id && local) plans = await plansFor(id);
+    else if (hub.home_id) await runPlans(id, outside);
     // Gamle kommandoer utføres ikke: en hub som har vært borte skal ikke plutselig endre temperaturen.
     await sql("update commands set status='expired', payload='{}' where hub_id=$1 and status='queued' and created < now() - interval '10 minutes'", [id]);
     const commands = hub.home_id ? await sql("update commands set status='sent' where hub_id=$1 and status='queued' returning id,ieee,type,payload", [id]) : [];
@@ -322,19 +326,24 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
     for (const c of commands) if (c.type === 'tuya_add') await sql("update commands set payload='{}' where id=$1", [c.id]);
     const update = hub.target_version && hub.target_version !== body.version ? await one('select version,url,sha256,signature from releases where version=$1', [hub.target_version]) : null;
     const watched = hub.watched_until && new Date(hub.watched_until) > now();
-    return { claimed: !!hub.home_id, commands, update, console: console_, nextSeconds: watched || !hub.home_id ? 5 : idleSeconds };
+    return { claimed: !!hub.home_id, ...(local ? { plans, outdoor: outside } : {}), commands, update, console: console_, nextSeconds: watched || !hub.home_id ? 5 : idleSeconds };
   }
 
-  // Tidsplanene sjekkes hver gang huben melder seg. Kommando sendes bare når perioden skifter,
+  const planned = async hubId => (await sql("select * from devices where hub_id=$1 and plan->>'on'='true'", [hubId])).filter(d => CLIMATE.includes(d.kind || d.auto_kind));
+  const rateFor = async (hubId, ieee) => learnRate(await sql('select at,temp,heating from readings where hub_id=$1 and ieee=$2 and at>$3 order by at', [hubId, ieee, at(-14 * 86400000)]));
+
+  async function plansFor(hubId) {
+    const out = [];
+    for (const d of await planned(hubId)) out.push({ ieee: d.ieee, plan: d.plan, rate: await rateFor(hubId, d.ieee), state: d.plan_state });
+    return out;
+  }
+
+  // For eldre huber: tidsplanene sjekkes hver gang huben melder seg. Kommando sendes bare når perioden skifter,
   // så en manuell endring varer til neste skifte.
   async function runPlans(hubId, outside) {
-    for (const d of await sql("select * from devices where hub_id=$1 and plan->>'on'='true'", [hubId])) {
-      if (!CLIMATE.includes(d.kind || d.auto_kind)) continue;
-      const history = await sql('select at,temp,heating from readings where hub_id=$1 and ieee=$2 and at>$3 order by at', [hubId, d.ieee, at(-14 * 86400000)]);
-      const lead = leadMinutes({ temp: d.state?.temp, comfort: d.plan.comfort, rate: learnRate(history), outdoor: outside });
-      let next = phase(d.plan, minutesOfDay(now()), lead);
-      // Har forvarmingen startet, går den ikke tilbake selv om rommet blir varmere.
-      if (d.plan_state === 'comfort' && next === 'eco' && phase(d.plan, minutesOfDay(now()), 360) === 'comfort' && phase(d.plan, minutesOfDay(now()), 0) === 'eco') next = 'comfort';
+    for (const d of await planned(hubId)) {
+      const lead = leadMinutes({ temp: d.state?.temp, comfort: d.plan.comfort, rate: await rateFor(hubId, d.ieee), outdoor: outside });
+      const next = nextPhase(d.plan, minutesOfDay(now()), lead, d.plan_state);
       if (next === d.plan_state) continue;
       await sql('update devices set plan_state=$3 where hub_id=$1 and ieee=$2', [hubId, d.ieee, next]);
       await sql("insert into commands(hub_id,ieee,type,payload,actor) values($1,$2,'setpoint',$3,'tidsplan')", [hubId, d.ieee, JSON.stringify({ value: d.plan[next] })]);

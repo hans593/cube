@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
+import { createScheduler } from './local.js';
 import { checkValue, controlsOf, mqttCommand, redact, valuesOf } from './controls.js';
 
 export const clampSetpoint = v => (Number.isFinite(v) && v >= 5 && v <= 30 ? v : null);
@@ -50,7 +51,7 @@ export async function createAgent({ config, mqtt, fetchFn = fetch, log = console
   async function wipe() {
     for (const d of devices.values()) await mqtt.publishAsync(base + '/bridge/request/device/remove', JSON.stringify({ id: d.ieee_address, force: resetRounds > 1 }));
     for (const a of extra) if (a.prefix === 'tuya:') for (const d of a.list()) await a.run({ type: 'remove', ieee: d.ieee });
-    messages.length = 0; resetRounds++;
+    messages.length = 0; resetRounds++; scheduler.clear();
   }
   const empty = () => listed && !devices.size && extra.every(a => a.prefix !== 'tuya:' || !a.list().length);
   const base = config.baseTopic || 'zigbee2mqtt';
@@ -103,22 +104,32 @@ export async function createAgent({ config, mqtt, fetchFn = fetch, log = console
     throw new Error('ukjent kommando');
   }
 
+  const scheduler = createScheduler({ file: config.planFile, log, now: config.now, ...config.clock,
+    apply: (ieee, value) => run({ type: 'setpoint', ieee, payload: { value } }) });
+  // Alle enheter slik de er akkurat nå.
+  const snapshot = () => {
+    const list = [...devices.values()].map(d => {
+      const item = summarize(d, states.get(d.friendly_name)), t = heard.get(d.friendly_name);
+      if (t) item.state.age = Math.round((Date.now() - t) / 1000); // sekunder siden enheten sist sa noe
+      return item;
+    });
+    for (const a of extra) list.push(...a.list());
+    return list;
+  };
+
   return {
+    tick: () => scheduler.tick(snapshot()),
     pressButton() { button = true; log('Knappen er trykket: huben kan legges til i 10 minutter'); },
     register: () => post('/hub/register', {}, config.enrollKey ? { 'x-enroll-key': config.enrollKey } : {}),
     async sync() {
       const sent = results, pressed = button, done = resetting && empty();
-      const list = [...devices.values()].map(d => {
-        const item = summarize(d, states.get(d.friendly_name)), t = heard.get(d.friendly_name);
-        if (t) item.state.age = Math.round((Date.now() - t) / 1000); // sekunder siden enheten sist sa noe
-        return item;
-      });
-      for (const a of extra) list.push(...a.list());
-      const res = await post('/hub/sync', { version: config.version, button: pressed, results: sent, devices: list, complete: listed && extra.every(a => a.ready()), features: ['mqtt', 'reset', ...Object.keys(adapters)], ...(done ? { resetDone: true } : {}), ...(watched ? { console: { info: info && { ...info, ieee: coordinator }, messages, map } } : {}) });
+      const list = snapshot();
+      const res = await post('/hub/sync', { version: config.version, button: pressed, results: sent, devices: list, complete: listed && extra.every(a => a.ready()), features: ['mqtt', 'reset', 'plans', ...Object.keys(adapters)], ...(done ? { resetDone: true } : {}), ...(watched ? { console: { info: info && { ...info, ieee: coordinator }, messages, map } } : {}) });
       watched = !!res.console;
       if (done) { remember(false); log('Huben er tilbakestilt'); }
       else if (res.reset) { if (!resetting) remember(true); await wipe(); }
       results = results.slice(sent.length); if (pressed) button = false;
+      if (Array.isArray(res.plans)) scheduler.update(res.plans, res.outdoor);
       for (const c of res.commands || []) {
         try { await run(c); results.push({ id: c.id, ok: true }); }
         catch (e) { results.push({ id: c.id, ok: false, error: e.message }); }
@@ -135,6 +146,7 @@ async function main() {
   const dir = '/etc/cube', root = '/opt/cube';
   const config = JSON.parse(fs.readFileSync(path.join(dir, 'agent.json'), 'utf8'));
   config.resetFile = path.join(root, 'state/reset');
+  config.planFile = path.join(root, 'state/plans.json');
   config.version = fs.readFileSync(new URL('./VERSION', import.meta.url), 'utf8').trim();
   const { default: mqttLib } = await import('mqtt');
   const mqtt = await mqttLib.connectAsync(config.mqtt || 'mqtt://localhost');
@@ -175,6 +187,7 @@ async function main() {
       wait = Math.min(Math.max(res.nextSeconds || 60, 3), 900);
       fs.rmSync(path.join(root, 'state/previous'), { force: true }); // ny versjon er bekreftet
     } catch (e) { console.log(e.message); wait = Math.min(wait * 2, 120); }
+    await agent.tick().catch(e => console.log('Tidsplan: ' + e.message)); // også uten internett
     // Sov i korte steg, så knappetrykk sendes med en gang.
     const until = Date.now() + wait * 1000; let pressed = false;
     const stop = () => { pressed = true; };

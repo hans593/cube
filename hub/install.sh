@@ -62,7 +62,7 @@ echo "== Cube-program"
 mkdir -p /opt/cube/releases /opt/cube/state /etc/cube
 v=$(cat "$here/VERSION")
 rm -rf "/opt/cube/releases/$v"; mkdir -p "/opt/cube/releases/$v"
-cp "$here"/{agent.js,controls.js,tuya.js,zwave.js,package.json,package-lock.json,VERSION} "/opt/cube/releases/$v/"
+cp "$here"/{agent.js,controls.js,local.js,plan.js,tuya.js,zwave.js,package.json,package-lock.json,VERSION} "/opt/cube/releases/$v/"
 (cd "/opt/cube/releases/$v" && npm ci --omit=dev --no-audit --no-fund)
 ln -sfn "/opt/cube/releases/$v" /opt/cube/current
 install -m 755 "$here/boot.sh" /opt/cube/boot.sh

@@ -13,7 +13,7 @@ export async function checkHubs({ sql, send, emailOf, now = new Date() }) {
   const limit = new Date(now - 30 * 60000).toISOString();
   // Er huben tilbake, nullstilles merket, så neste utfall varsles.
   await sql('update hubs set offline_alerted=null where offline_alerted is not null and last_seen >= $1', [limit]);
-  const hubs = await sql(`select h.id, h.last_seen, m.name home, m.owner, m.admin_access from hubs h join homes m on m.id=h.home_id
+  const hubs = await sql(`select h.id, h.last_seen, h.features, m.name home, m.owner, m.admin_access from hubs h join homes m on m.id=h.home_id
     where h.offline_alerted is null and h.last_seen < $1`, [limit]);
   const admins = (await sql('select user_id from admins')).map(a => a.user_id);
   let sent = 0;
@@ -22,7 +22,7 @@ export async function checkHubs({ sql, send, emailOf, now = new Date() }) {
     const to = [...new Set((await Promise.all([h.owner, ...(h.admin_access === false ? [] : admins)].map(emailOf))).filter(Boolean))];
     if (!to.length) continue;
     const subject = `Huben i «${h.home}» er ikke på nett`;
-    const text = `Hub ${h.id} har ikke svart siden ${clock(h.last_seen)}.\n\nSjekk at den har strøm og nettverkskabel, og at internett virker.\nTermostatene blir stående på sist satte temperatur så lenge huben er borte.\n\nhttps://bruker.smartheat.no`;
+    const text = `Hub ${h.id} har ikke svart siden ${clock(h.last_seen)}.\n\nSjekk at den har strøm og nettverkskabel, og at internett virker.\n${(h.features || []).includes('plans') ? 'Tidsplanene fortsetter på huben så lenge den har strøm.' : 'Termostatene blir stående på sist satte temperatur så lenge huben er borte.'}\n\nhttps://bruker.smartheat.no`;
     try {
       // Hver mottaker får sin egen e-post, så adressene ikke vises for hverandre.
       for (const address of to) await send([address], subject, text);
