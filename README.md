@@ -22,7 +22,7 @@ Testet lokalt: server og hubprogram mot ekte Postgres (PGlite) og ekte MQTT-megl
 1. Nytt Neon-prosjekt «cube». Kjør `server/schema.sql`. Slå på Neon Auth.
 2. Deploy `server/index.js` som Neon Function med miljøvariablene:
    `DATABASE_URL`, `NEON_AUTH_BASE_URL`, `NEON_AUTH_JWKS_URL`, `ALLOWED_ORIGINS` (adressen til appen), evt. `IDLE_SECONDS`.
-   Admin: `insert into admins select id from neon_auth."user" where email='din@epost';` etter at du har laget bruker.
+   Admin: `insert into admins select id from auth.users where email='din@epost';` etter at du har laget bruker.
    Registreringsnøkkel til nye huber lages i appen under Admin.
 3. Appen bygges med `EXPO_PUBLIC_API_URL` og `EXPO_PUBLIC_AUTH_URL` (adresser, ikke hemmeligheter):
    `npx expo export -p web`, og legg `dist/` på GitHub Pages eller Netlify. Legg adressen inn som trusted domain i Neon Auth.
@@ -49,14 +49,15 @@ Nøkler, `configuration.yaml` fra huben, `coordinator_backup.json`, `radio-backu
 
 Adressene under er ikke hemmeligheter.
 
-- Server: `https://br-blue-dew-bhmlhcfg-api.compute.c-10.eu-central-1.aws.neon.tech`
-- Innlogging: `https://ep-gentle-forest-bh9vq4uo.neonauth.c-10.eu-central-1.aws.neon.tech/neondb/auth`
+- Server: `https://xopwfrytqrjchvexxfon.supabase.co/functions/v1/api`
+- Innlogging: `https://xopwfrytqrjchvexxfon.supabase.co/auth/v1`
 
 Start appen mot disse (PowerShell, i mappen `app`):
 
 ```
-$env:EXPO_PUBLIC_API_URL="https://br-blue-dew-bhmlhcfg-api.compute.c-10.eu-central-1.aws.neon.tech"
-$env:EXPO_PUBLIC_AUTH_URL="https://ep-gentle-forest-bh9vq4uo.neonauth.c-10.eu-central-1.aws.neon.tech/neondb/auth"
+$env:EXPO_PUBLIC_API_URL="https://xopwfrytqrjchvexxfon.supabase.co/functions/v1/api"
+$env:EXPO_PUBLIC_AUTH_KEY="sb_publishable_25_lOnydG3oQts_t_XMeIg_oYSL1uDw"
+$env:EXPO_PUBLIC_AUTH_URL="https://xopwfrytqrjchvexxfon.supabase.co/auth/v1"
 npx expo start --web
 ```
 
@@ -77,3 +78,7 @@ Oppdateringen bytter bare Cube-programmet, ikke Linux eller Zigbee2MQTT.
 
 «Alt» på en enhet viser alt enheten melder til Zigbee2MQTT. Trykk på huben for status, og som admin for MQTT-meldinger og sending.
 Sikkerhetskopi, nettverksinnstillinger, utvidelser og konvertere kan ikke nås herfra. Krever hubversjon 0.3.0.
+
+## Server på Supabase
+
+Prosjekt «cube». Funksjonen `api` bygges fra `server/supabase.js` til `supabase/functions/api/index.js` (se esbuild-linjen i commit-historikken), og databasen står i `supabase/migrations/`.

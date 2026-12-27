@@ -1,35 +1,46 @@
 import { demo } from './demo';
-// Ingen hemmeligheter her: bare adresser. Uten dem kjører appen i demo.
-const API = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, ''), AUTH = process.env.EXPO_PUBLIC_AUTH_URL;
-export const isDemo = !API || !AUTH;
-let auth, token = null;
-async function client() {
-  if (!auth) { const { createAuthClient } = await import('@neon/auth'); auth = createAuthClient(AUTH); }
-  return auth;
+// Ingen hemmeligheter her: bare adresser og den publiserbare nøkkelen. Uten dem kjører appen i demo.
+const API = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, ''), AUTH = process.env.EXPO_PUBLIC_AUTH_URL?.replace(/\/+$/, ''), KEY = process.env.EXPO_PUBLIC_AUTH_KEY;
+export const isDemo = !API || !AUTH || !KEY;
+const STORE = 'cube-innlogging';
+let token = null, expires = 0, refresh = null, pending = null;
+const remember = s => {
+  token = s?.access_token || null; refresh = s?.refresh_token || null; expires = s ? Date.now() + (s.expires_in || 3600) * 1000 : 0;
+  try { if (refresh) globalThis.localStorage.setItem(STORE, refresh); else globalThis.localStorage.removeItem(STORE); } catch {}
+};
+async function auth(path, body, bearer) {
+  const r = await fetch(AUTH + path, { method: 'POST', headers: { apikey: KEY, 'content-type': 'application/json', ...(bearer && { authorization: 'Bearer ' + bearer }) }, body: JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(data.error_description || data.msg || 'Fikk ikke logget inn'), { status: r.status });
+  return data;
 }
-// Innloggingsbiblioteket gir ikke alltid et JWT med en gang, så vi prøver flere veier (som på smarthus).
-async function fetchToken() {
-  const a = await client(), jwt = t => (typeof t === 'string' && t.split('.').length === 3 ? t : null);
-  for (const get of [
-    async () => (await a.getSession())?.data?.session?.token,
-    async () => (await a.token?.())?.data?.token,
-    () => a.getJWTToken?.(),
-    async () => { const r = await fetch(AUTH + '/token', { credentials: 'include' }); return (r.ok ? (await r.json()).token : null) || r.headers.get('set-auth-jwt'); },
-  ]) { try { const t = jwt(await get()); if (t) return t; } catch {} }
-  return null;
+// Fornyer innloggingen. Flere kall samtidig deler samme fornying, siden nøkkelen bare kan brukes én gang.
+function renew() {
+  pending ||= (async () => {
+    try { remember(await auth('/token?grant_type=refresh_token', { refresh_token: refresh })); }
+    catch (e) { if (e.status >= 400 && e.status < 500) remember(null); else throw e; }
+  })().finally(() => { pending = null; });
+  return pending;
 }
 export async function signIn(email, password, create) {
-  const a = await client();
-  const r = create ? await a.signUp.email({ email, password, name: email }) : await a.signIn.email({ email, password });
-  if (r?.error) throw new Error(r.error.message || 'Fikk ikke logget inn');
-  token = await fetchToken(); if (!token) throw new Error('Innlogget, men fikk ikke nøkkel til serveren');
+  const s = await auth(create ? '/signup?redirect_to=' + encodeURIComponent(globalThis.location?.href?.split(/[?#]/)[0] || '') : '/token?grant_type=password', { email, password });
+  if (!s.access_token) throw new Error('Sjekk e-posten og trykk på lenken. Logg deretter inn her.');
+  remember(s);
 }
-export async function restore() { if (isDemo) return true; try { token = await fetchToken(); } catch {} return !!token; }
-export async function signOut() { token = null; if (!isDemo) await (await client()).signOut(); }
+export async function restore() {
+  if (isDemo) return true;
+  try { refresh = globalThis.localStorage.getItem(STORE); if (refresh) await renew(); } catch {}
+  return !!token;
+}
+export async function signOut() {
+  const t = token; remember(null);
+  if (!isDemo && t) await auth('/logout?scope=local', {}, t).catch(() => {});
+}
 export async function api(method, path, body, retried) {
   if (isDemo) return demo(method, path, body);
+  if (refresh && Date.now() > expires - 60000) await renew();
   const r = await fetch(API + path, { method, headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
-  if (r.status === 401 && !retried) { token = await fetchToken(); return api(method, path, body, true); }
+  if (r.status === 401 && !retried) { if (refresh) await renew(); return api(method, path, body, true); }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || 'Serveren svarte ' + r.status);
   return data;

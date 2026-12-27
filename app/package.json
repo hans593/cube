@@ -3,7 +3,6 @@
   "version": "1.0.0",
   "main": "index.js",
   "dependencies": {
-    "@neon/auth": "^0.8.2",
     "expo": "~58.1.5",
     "expo-status-bar": "~58.0.6",
     "react": "19.3.0",
