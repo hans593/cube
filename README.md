@@ -90,3 +90,18 @@ Huben lager egen ID, flasher Zigbee-radioen og registrerer seg ved første oppst
 SSH går bare med nøkkelen `~/.ssh/cube_hub`, som lages ved første bygg. Ta sikkerhetskopi av den.
 Bildet inneholder registreringsnøkkelen, så det skal aldri legges i git eller deles åpent.
 Ny registreringsnøkkel betyr nytt bilde.
+
+## Status og neste bilde (27.12.2026)
+
+Nye ting prøves først på én hub med fjernoppdatering. Når de virker, bygges bildet på nytt.
+
+| Hva | Status | I bildet |
+|---|---|---|
+| Ferdig bilde (egen ID, radioflashing, SSH med nøkkel) | Bygget, første flashing ikke bekreftet | ja |
+| Z-Wave (hub 0.5.0) | Ikke testet på ekte utstyr | neste bygg |
+| Tuya Wi-Fi-termostat | Ikke testet på ekte utstyr | ja |
+| Bluetooth | Ikke laget, trenger en føler å bygge mot | nei |
+| Inkbird o.l. (egne maler per modell) | Utsatt | nei |
+| Hub-ID fra MAC for klistremerke | Vurderes etter demotest | nei |
+
+Neste bilde: `cd ~/cube-repo && git pull`, så `sudo bash image/build.sh ...` som over.
