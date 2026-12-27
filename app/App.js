@@ -1,0 +1,71 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Platform, Pressable, SafeAreaView, ScrollView, StatusBar, Text, View } from 'react-native';
+import { api, isDemo, restore, signIn, signOut } from './src/api';
+import { C } from './src/theme';
+import { Button, Card, Input, Logo, Row, T } from './src/ui';
+import { AddScreen, Admin, Rooms, Settings } from './src/screens';
+
+function Login({ done }) {
+  const [email, setEmail] = useState(''), [pw, setPw] = useState(''), [err, setErr] = useState('');
+  const go = async create => { setErr(''); try { await signIn(email.trim(), pw, create); done(); } catch (e) { setErr(e.message); } };
+  return (
+    <Card>
+      <T>Logg inn</T>
+      <Input value={email} onChangeText={setEmail} placeholder="E-post" autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
+      <Input value={pw} onChangeText={setPw} placeholder="Passord" secureTextEntry autoComplete="password" onSubmitEditing={() => go(false)} />
+      {!!err && <T style={{ color: C.bad }}>{err}</T>}
+      <Row><Button label="Logg inn" on onPress={() => go(false)} /><Button label="Ny bruker" onPress={() => go(true)} /></Row>
+    </Card>
+  );
+}
+
+export default function App() {
+  const [signedIn, setSignedIn] = useState(null);
+  const [me, setMe] = useState(null), [homes, setHomes] = useState([]), [overview, setOverview] = useState(null);
+  const [homeId, setHomeId] = useState(null), [tab, setTab] = useState('rom'), [error, setError] = useState('');
+  useEffect(() => { restore().then(setSignedIn); }, []);
+
+  const load = useCallback(async () => {
+    try {
+      const who = await api('GET', '/api/me'); setMe(who);
+      setHomes((await api('GET', '/api/homes')).homes);
+      if (who.admin && tab === 'admin') setOverview(await api('GET', '/api/admin/overview'));
+    } catch (e) { setError(e.message); }
+  }, [tab]);
+  useEffect(() => { if (!signedIn) return; load(); const t = setInterval(load, 4000); return () => clearInterval(t); }, [signedIn, load]);
+
+  // Alle endringer går hit: vis feil, og hent på nytt etterpå. Returnerer false ved feil.
+  const run = useCallback(async (method, path, body) => {
+    try { setError(''); await api(method, path, body); await load(); return true; }
+    catch (e) { setError(e.message); return false; }
+  }, [load]);
+
+  const home = homes.find(h => h.id === homeId) || homes[0];
+  const tabs = [['rom', 'Rom'], ['legg', 'Legg til'], ['innst', 'Innstillinger'], ...(me?.admin ? [['admin', 'Admin']] : [])];
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: C.bg, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
+      <StatusBar barStyle="light-content" />
+      <View style={{ flex: 1, width: '100%', maxWidth: 640, alignSelf: 'center' }}>
+        <Row style={{ padding: 14, justifyContent: 'space-between' }}>
+          <Row style={{ gap: 10 }}><Logo /><Text style={{ color: C.fg, fontSize: 20, fontWeight: '700' }}>Cube</Text></Row>
+          <T mut>{isDemo ? 'Demo · ingenting lagres' : home?.outdoor != null ? `Ute ${Math.round(home.outdoor)}°` : ''}</T>
+        </Row>
+        <ScrollView contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 30 }} keyboardShouldPersistTaps="handled">
+          {!!error && <Card style={{ borderColor: C.bad }}><T style={{ color: C.bad }}>{error}</T><Button label="Lukk" onPress={() => setError('')} /></Card>}
+          {signedIn === false && <Login done={() => setSignedIn(true)} />}
+          {signedIn && <>
+            {tab !== 'admin' && homes.length > 1 && <Row style={{ flexWrap: 'wrap', marginBottom: 8 }}>{homes.map(h => <Button key={h.id} label={h.name} on={h.id === home?.id} onPress={() => setHomeId(h.id)} />)}</Row>}
+            {signedIn && me && !homes.length && tab !== 'innst' && tab !== 'admin' && <Card><T>Lag et hjem først.</T><Button label="Til innstillinger" onPress={() => setTab('innst')} /></Card>}
+            {tab === 'rom' && <Rooms home={home} run={run} />}
+            {tab === 'legg' && <AddScreen home={home} run={run} />}
+            {tab === 'innst' && <Settings home={home} run={run} isDemo={isDemo} onSignOut={async () => { await signOut(); setSignedIn(false); setHomes([]); setMe(null); }} />}
+            {tab === 'admin' && me?.admin && <Admin data={overview} run={run} />}
+          </>}
+        </ScrollView>
+        {signedIn && <Row style={{ justifyContent: 'space-around', margin: 10, padding: 6, borderRadius: 24, borderWidth: 1, borderColor: '#ffffff14', backgroundColor: '#101614' }}>
+          {tabs.map(([k, l]) => <Pressable key={k} accessibilityRole="tab" onPress={() => setTab(k)} style={{ paddingVertical: 10, paddingHorizontal: 12, borderRadius: 18, backgroundColor: tab === k ? '#ffffff14' : 'transparent' }}><Text style={{ color: tab === k ? C.blue : C.mut, fontSize: 13, fontWeight: '600' }}>{l}</Text></Pressable>)}
+        </Row>}
+      </View>
+    </SafeAreaView>
+  );
+}
