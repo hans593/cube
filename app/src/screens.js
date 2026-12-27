@@ -327,7 +327,6 @@ export function Settings({ home, run, isDemo, onSignOut }) {
   return (
     <View>
       <Title>Hjem</Title>
-      <Card><Add placeholder="Nytt hjem" onAdd={name => run('POST', '/api/homes', { name })} /></Card>
       {home && (
         <Card>
           <T>Tillat SmartHeat å hjelpe</T>

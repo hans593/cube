@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Platform, Pressable, SafeAreaView, ScrollView, StatusBar, Text, View } from 'react-native';
 import { api, isDemo, restore, signIn, signOut } from './src/api';
 import { C } from './src/theme';
-import { Button, Card, Input, Logo, Row, T } from './src/ui';
+import { Add, Button, Card, Input, Logo, Row, T } from './src/ui';
 import { AddScreen, Admin, Rooms, Settings } from './src/screens';
 
 function Login({ done }) {
@@ -16,6 +16,20 @@ function Login({ done }) {
       {!!err && <T style={{ color: C.bad }}>{err}</T>}
       <Row><Button label="Logg inn" on onPress={() => go(false)} /><Button label="Ny bruker" onPress={() => go(true)} /></Row>
     </Card>
+  );
+}
+
+// Alle hjemmene øverst, og ett trykk for å lage et nytt.
+function HomeBar({ homes, home, pick, add }) {
+  const [adding, setAdding] = useState(false);
+  return (
+    <View style={{ marginBottom: 10, gap: 8 }}>
+      <Row style={{ flexWrap: 'wrap' }}>
+        {homes.map(h => <Button key={h.id} label={h.name} on={h.id === home?.id} onPress={() => pick(h.id)} />)}
+        <Button label={adding ? 'Avbryt' : '+ Nytt hjem'} onPress={() => setAdding(!adding)} />
+      </Row>
+      {adding && <Add placeholder="Navn, f.eks. Hytta" onAdd={async name => { if (await add(name)) setAdding(false); else return false; }} />}
+    </View>
   );
 }
 
@@ -43,6 +57,11 @@ export default function App() {
   }, [load]);
 
   const home = homes.find(h => h.id === homeId) || homes[0];
+  // Det nye hjemmet velges med en gang.
+  const addHome = async name => {
+    try { setError(''); const r = await api('POST', '/api/homes', { name }); setHomeId(r.id); await load(); return true; }
+    catch (e) { setError(e.message); return false; }
+  };
   const tabs = [['rom', 'Rom'], ['legg', 'Legg til'], ['innst', 'Innstillinger'], ...(me?.admin ? [['admin', 'Admin']] : [])];
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: C.bg, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
@@ -56,8 +75,8 @@ export default function App() {
           {!!error && <Card style={{ borderColor: C.bad }}><T style={{ color: C.bad }}>{error}</T><Button label="Lukk" onPress={() => setError('')} /></Card>}
           {signedIn === false && <Login done={() => setSignedIn(true)} />}
           {signedIn && <>
-            {tab !== 'admin' && homes.length > 1 && <Row style={{ flexWrap: 'wrap', marginBottom: 8 }}>{homes.map(h => <Button key={h.id} label={h.name} on={h.id === home?.id} onPress={() => setHomeId(h.id)} />)}</Row>}
-            {signedIn && me && !homes.length && tab !== 'innst' && tab !== 'admin' && <Card><T>Lag et hjem først.</T><Button label="Til innstillinger" onPress={() => setTab('innst')} /></Card>}
+            {tab !== 'admin' && me && <HomeBar homes={homes} home={home} pick={setHomeId} add={addHome} />}
+            {me && !homes.length && tab !== 'admin' && <Card><T>Lag et hjem først med «+ Nytt hjem».</T></Card>}
             {tab === 'rom' && <Rooms home={home} run={run} suggestions={suggestions} admin={me?.admin} />}
             {tab === 'legg' && <AddScreen home={home} run={run} />}
             {tab === 'innst' && <Settings home={home} run={run} isDemo={isDemo} onSignOut={async () => { await signOut(); setSignedIn(false); setHomes([]); setMe(null); }} />}
