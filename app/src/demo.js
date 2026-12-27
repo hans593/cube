@@ -33,6 +33,7 @@ export async function demo(method, path, body = {}) {
   if (a === 'devices' && d === 'set') { owner(b).devices.find(y => y.ieee === c).state.values[body.property] = body.value; return { ok: true }; }
   if (a === 'suggestions') return method === 'GET' ? { suggestions: [] } : { ok: true };
   if (a === 'devices' && d === 'plan') { const x = owner(b).devices.find(y => y.ieee === c); x.plan = body; return { ok: true }; }
+  if (a === 'nearby') return { hubs: db.homes.some(h => h.hubs.some(x => x.id === 'CUBE-12AB-34CD')) ? [] : ['CUBE-12AB-34CD'] };
   if (a === 'me') return { email: 'demo', admin: true };
   if (a === 'homes' && method === 'GET') return copy({ homes: db.homes });
   if (a === 'homes' && method === 'POST') { db.homes.push({ id: ++n, name: body.name, mine: true, admin_access: true, rooms: [], hubs: [], devices: [] }); return { id: n }; }

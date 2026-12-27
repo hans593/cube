@@ -3,6 +3,14 @@
 import { checkValue, mqttCommand } from '../hub/controls.js';
 import { learnRate, leadMinutes, minutesOfDay, phase, validPlan } from './plan.js';
 export const MIN_SP = 5, MAX_SP = 30;
+// Hvilket nett forespørselen kommer fra. For IPv6 sammenlignes bare nettdelen (/64).
+function netOf(req) {
+  const ip = (req.headers.get('cf-connecting-ip') || (req.headers.get('x-forwarded-for') || '').split(',')[0]).trim().toLowerCase();
+  if (!ip.includes(':')) return ip || null;
+  const [head, tail] = ip.split('::'), h = head ? head.split(':') : [], t = tail ? tail.split(':') : [];
+  const all = tail === undefined ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t];
+  return all.slice(0, 4).map(x => parseInt(x, 16).toString(16)).join(':');
+}
 const RELEASE_URL = 'https://github.com/hans593/cube/releases/latest/download/manifest.json';
 const CLIMATE = ['termostat', 'viftekonvektor'];
 const KINDS = ['termostat', 'viftekonvektor', 'repeater', 'styringsenhet', 'annet'];
@@ -80,11 +88,13 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
       const r = await one('select * from rooms where id=$1', [Number(b) || 0]); need(r, 404, 'Fant ikke rommet');
       await home(user, r.home_id); await sql('delete from rooms where id=$1', [r.id]); return { ok: true };
     }
+    // Huber på samme nett som deg der knappen nettopp er trykket.
+    if (a === 'nearby' && method === 'GET') return { hubs: user.net ? (await sql('select id from hubs where home_id is null and claim_until>$1 and claim_ip=$2 order by id', [at(), user.net])).map(h => h.id) : [] };
     if (a === 'claim' && method === 'POST') {
       const h = await home(user, body.homeId);
       const id = String(body.hubId || '').trim().toUpperCase();
       // Atomisk: virker bare når knappen på huben nylig er trykket og ingen eier den.
-      const hit = await one('update hubs set home_id=$1, claim_until=null where id=$2 and home_id is null and claim_until>$3 returning id', [h.id, id, at()]);
+      const hit = await one('update hubs set home_id=$1, claim_until=null, claim_ip=null where id=$2 and home_id is null and claim_until>$3 returning id', [h.id, id, at()]);
       need(hit, 409, 'Fikk ikke lagt til. Sjekk ID, trykk på knappen på huben og prøv igjen innen 10 minutter.');
       await audit(user.id, 'hub-lagt-til', id); return { ok: true };
     }
@@ -244,7 +254,7 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
     const hub = await one('select * from hubs where id=$1 and secret_hash=$2', [id, hash]); need(hub, 401, 'Ukjent hub');
     await sql('update hubs set last_seen=$2, version=$3, features=$4 where id=$1', [id, at(), String(body.version || '').slice(0, 20),
       JSON.stringify((Array.isArray(body.features) ? body.features : []).filter(f => f === 'tuya' || f === 'zwave' || f === 'mqtt'))]);
-    if (body.button === true && !hub.home_id) await sql('update hubs set claim_until=$2 where id=$1', [id, at(600000)]);
+    if (body.button === true && !hub.home_id) await sql('update hubs set claim_until=$2, claim_ip=$3 where id=$1', [id, at(600000), netOf(req)]);
     for (const r of (body.results || []).slice(0, 50)) await sql('update commands set status=$3, error=$4 where id=$1 and hub_id=$2', [Number(r.id) || 0, id, r.ok ? 'done' : 'failed', r.error ? String(r.error).slice(0, 200) : null]);
 
     // Uten eier lagres ingen måledata (personvern).
@@ -320,7 +330,7 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
       need(path.startsWith('/api/'), 404, 'Finnes ikke');
       const t = await verify((req.headers.get('authorization') || '').replace(/^Bearer\s*/, ''));
       need(t?.sub, 401, 'Logg inn på nytt');
-      return reply(await api({ id: t.sub, email: t.email, admin: !!(await one('select 1 as x from admins where user_id=$1', [t.sub])) }, req.method, path, body));
+      return reply(await api({ id: t.sub, email: t.email, net: netOf(req), admin: !!(await one('select 1 as x from admins where user_id=$1', [t.sub])) }, req.method, path, body));
     } catch (e) {
       if (e.status) return reply({ error: e.message }, e.status);
       console.error(e.message); return reply({ error: 'Noe gikk galt' }, 500);

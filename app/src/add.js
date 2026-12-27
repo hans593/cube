@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { C } from './theme';
+import { api } from './api';
 import { Add, Button, Card, Confirm, Input, Row, T, Title } from './ui';
 
 const enc = encodeURIComponent;
@@ -154,13 +155,26 @@ function Tuya({ hub, run, back }) {
 }
 
 function NewHub({ home, run, back }) {
+  const [near, setNear] = useState([]);
+  useEffect(() => {
+    let on = true;
+    const look = () => api('GET', '/api/nearby').then(r => { if (on) setNear(r.hubs || []); }).catch(() => {});
+    look(); const t = setInterval(look, 3000);
+    return () => { on = false; clearInterval(t); };
+  }, []);
+  const claim = async hubId => { const ok = await run('POST', '/api/claim', { homeId: home.id, hubId }); if (ok !== false) back(); return ok; };
   return (
     <View>
       <Head title="Ny hub" back={back} />
       <Card style={{ gap: 16 }}>
         <View style={{ alignItems: 'center' }}><View style={s.core}><Icon name="hub" size={44} /></View></View>
-        <Steps list={['Koble huben til strøm og nettverkskabel.', 'Vent et par minutter, og trykk kort på funksjonsknappen.', 'Skriv inn hub-ID innen 10 minutter.']} />
-        <Add placeholder="CUBE-XXXX-XXXX" autoCapitalize="characters" onAdd={async hubId => { const ok = await run('POST', '/api/claim', { homeId: home.id, hubId }); if (ok !== false) back(); return ok; }} />
+        <Steps list={['Koble huben til strøm og nettverkskabel.', 'Vent et par minutter, og trykk kort på funksjonsknappen.', 'Huben dukker opp her. Trykk «Legg til».']} />
+        {near.map(id => <Big key={id} label={'Legg til ' + id} onPress={() => claim(id)} />)}
+        {!near.length && <T mut>Leter etter huben …</T>}
+      </Card>
+      <Card>
+        <T mut>Dukker den ikke opp? Telefonen må være på samme nett. Du kan også skrive inn hub-ID:</T>
+        <Add placeholder="CUBE-XXXX-XXXX" autoCapitalize="characters" onAdd={claim} />
       </Card>
     </View>
   );
