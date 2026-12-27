@@ -21,7 +21,7 @@ export const setpointProperty = d => features(d).find(x => /heating_setpoint/.te
 export function summarize(d, s = {}) {
   const prop = setpointProperty(d), num = v => (typeof v === 'number' ? v : undefined);
   const state = { temp: num(s.local_temperature ?? s.temperature), setpoint: num(prop ? s[prop] : undefined), battery: num(s.battery), link: num(s.linkquality),
-    heating: s.running_state !== undefined ? s.running_state === 'heat' : typeof s.heating === 'string' ? s.heating === 'ON' : undefined };
+    heating: s.running_state !== undefined ? s.running_state === 'heat' : typeof (s.heating_demand ?? s.heating) === 'string' ? (s.heating_demand ?? s.heating) === 'ON' : undefined };
   return { ieee: d.ieee_address, protocol: 'zigbee', vendor: d.definition?.vendor, model: d.definition?.model, kind: classify(d), state: { ...state, values: valuesOf(s), net: network(d, s) }, controls: controlsOf(d.definition?.exposes) };
 }
 

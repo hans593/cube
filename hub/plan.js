@@ -18,7 +18,9 @@ export function learnRate(readings) {
   let minutes = 0, degrees = 0;
   for (let i = 1; i < readings.length; i++) {
     const a = readings[i - 1], b = readings[i], gap = (new Date(b.at) - new Date(a.at)) / 60000;
-    if (a.heating && gap > 0 && gap <= 30) { minutes += gap; degrees += b.temp - a.temp; }
+    // Sier termostaten ikke selv om den varmer, anslår vi det: minst en halv grad under ønsket temperatur.
+    const heating = a.heating ?? (typeof a.setpoint === 'number' && a.setpoint - a.temp >= 0.5);
+    if (heating && gap > 0 && gap <= 30) { minutes += gap; degrees += b.temp - a.temp; }
   }
   return minutes >= 120 && degrees >= 1 ? Math.min(240, Math.max(15, minutes / degrees)) : 60;
 }

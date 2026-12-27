@@ -124,3 +124,10 @@ test('alle valg fra enheten, med grenser, og MQTT uten farlige emner', async () 
   assert.equal(mqttCommand('0xaaa/set', '{"state":"UNLOCK"}'), null);
   assert.equal(redact({ a: { network_key: [1, 2] } }).a.network_key, '(skjult)');
 });
+
+test('læring anslår oppvarming når termostaten ikke melder den', () => {
+  const rows = (setpoint, heating = null) => Array.from({ length: 41 }, (_, i) => ({ at: new Date(Date.UTC(2027, 0, 1, 0, i * 5)), temp: 19 + i * 0.05, setpoint, heating }));
+  assert.equal(Math.round(learnRate(rows(23))), 100);
+  assert.equal(learnRate(rows(19)), 60);
+  assert.equal(learnRate(rows(23, false)), 60);
+});

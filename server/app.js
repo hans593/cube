@@ -402,7 +402,7 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
           // En måling fra en enhet som har vært stille i over en time lagres ikke som ny.
           if (typeof state.temp === 'number' && !(state.age > 3600)) {
             const recent = await one('select 1 from readings where hub_id=$1 and ieee=$2 and at>$3', [id, d.ieee, at(-290000)]);
-            if (!recent) await sql('insert into readings(hub_id,ieee,at,temp,setpoint,heating,outdoor) values($1,$2,$3,$4,$5,$6,$7)', [id, d.ieee, at(), state.temp, state.setpoint ?? null, state.heating ?? null, outside]);
+            if (!recent) await sql('insert into readings(hub_id,ieee,at,temp,setpoint,heating,outdoor) values($1,$2,$3,$4,$5,$6,$7)', [id, d.ieee, at(), state.temp, state.setpoint ?? null, state.heating ?? (state.values?.system_mode === 'off' ? false : null), outside]);
           }
         }
         if (body.complete === true) for (const old of await sql('select ieee from devices where hub_id=$1', [id]))
@@ -428,7 +428,7 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
   }
 
   const planned = async hubId => (await sql("select * from devices where hub_id=$1 and plan->>'on'='true'", [hubId])).filter(d => CLIMATE.includes(d.kind || d.auto_kind));
-  const rateFor = async (hubId, ieee) => learnRate(await sql('select at,temp,heating from readings where hub_id=$1 and ieee=$2 and at>$3 order by at', [hubId, ieee, at(-14 * 86400000)]));
+  const rateFor = async (hubId, ieee) => learnRate(await sql('select at,temp,setpoint,heating from readings where hub_id=$1 and ieee=$2 and at>$3 order by at', [hubId, ieee, at(-14 * 86400000)]));
 
   async function plansFor(hubId) {
     const out = [];
