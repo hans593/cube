@@ -39,7 +39,7 @@ export function verifyUpdate(buf, update, publicKeyPem) {
 
 export async function createAgent({ config, mqtt, fetchFn = fetch, log = console.log, installUpdate, adapters = {} }) {
   const extra = Object.values(adapters);
-  const devices = new Map(), states = new Map();
+  const devices = new Map(), states = new Map(), heard = new Map();
   let listed = false, watched = false, info = null, map = null, coordinator = null; const messages = [];
   let button = false, results = [], failedVersion = null;
   // Tilbakestilling ved ny eier. Lagres i en fil, så den fortsetter etter en omstart.
@@ -68,7 +68,7 @@ export async function createAgent({ config, mqtt, fetchFn = fetch, log = console
     if (data === undefined) return;
     if (rest === 'bridge/devices' && Array.isArray(data)) {
       devices.clear(); for (const d of data) if (d.type !== 'Coordinator') devices.set(d.ieee_address, d); else coordinator = d.ieee_address; listed = true;
-    } else if (!rest.startsWith('bridge/') && !/\/(set|get|availability)$/.test(rest)) states.set(rest, data);
+    } else if (!rest.startsWith('bridge/') && !/\/(set|get|availability)$/.test(rest)) { states.set(rest, data); heard.set(rest, Date.now()); }
   });
   await mqtt.subscribeAsync(base + '/#');
 
@@ -108,7 +108,11 @@ export async function createAgent({ config, mqtt, fetchFn = fetch, log = console
     register: () => post('/hub/register', {}, config.enrollKey ? { 'x-enroll-key': config.enrollKey } : {}),
     async sync() {
       const sent = results, pressed = button, done = resetting && empty();
-      const list = [...devices.values()].map(d => summarize(d, states.get(d.friendly_name)));
+      const list = [...devices.values()].map(d => {
+        const item = summarize(d, states.get(d.friendly_name)), t = heard.get(d.friendly_name);
+        if (t) item.state.age = Math.round((Date.now() - t) / 1000); // sekunder siden enheten sist sa noe
+        return item;
+      });
       for (const a of extra) list.push(...a.list());
       const res = await post('/hub/sync', { version: config.version, button: pressed, results: sent, devices: list, complete: listed && extra.every(a => a.ready()), features: ['mqtt', 'reset', ...Object.keys(adapters)], ...(done ? { resetDone: true } : {}), ...(watched ? { console: { info: info && { ...info, ieee: coordinator }, messages, map } } : {}) });
       watched = !!res.console;

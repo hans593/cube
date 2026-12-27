@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Platform, Pressable, SafeAreaView, ScrollView, StatusBar, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Platform, Pressable, SafeAreaView, ScrollView, StatusBar, Text, View } from 'react-native';
 import { api, forgot, isDemo, isRecovery, restore, setPassword, signIn, signOut } from './src/api';
 import { C } from './src/theme';
 import { Add, Button, Card, Input, Logo, Row, T } from './src/ui';
@@ -69,19 +69,32 @@ export default function App() {
   const [newPw, setNewPw] = useState(isRecovery);
   useEffect(() => { if (!newPw) restore().then(setSignedIn); }, [newPw]);
 
+  // Brukeren og forslagene endrer seg sjelden og hentes ikke hver gang.
+  const who_ = useRef(null), round = useRef(0), loaded = useRef(0), waiting = useRef(false);
   const load = useCallback(async () => {
+    loaded.current = Date.now();
     try {
-      const who = await api('GET', '/api/me'); setMe(who);
-      setHomes((await api('GET', '/api/homes')).homes);
-      setSuggestions((await api('GET', '/api/suggestions')).suggestions || []);
+      const who = who_.current || await api('GET', '/api/me'); who_.current = who; setMe(who);
+      const list = (await api('GET', '/api/homes')).homes; setHomes(list);
+      waiting.current = list.some(h => h.devices.some(d => d.command?.state === 'venter'));
+      if (round.current++ % 8 === 0) setSuggestions((await api('GET', '/api/suggestions')).suggestions || []);
       if (who.admin && tab === 'admin') setOverview(await api('GET', '/api/admin/overview'));
     } catch (e) { setError(e.message); }
   }, [tab]);
-  useEffect(() => { if (!signedIn) return; load(); const t = setInterval(load, 4000); return () => clearInterval(t); }, [signedIn, load]);
+  // Hvert 15. sekund, hvert 5. mens noe venter eller legges til, og aldri når appen ligger i bakgrunnen.
+  useEffect(() => {
+    if (!signedIn) { who_.current = null; round.current = 0; return; }
+    load();
+    const t = setInterval(() => {
+      const hidden = Platform.OS === 'web' ? document.hidden : AppState.currentState !== 'active';
+      if (!hidden && Date.now() - loaded.current >= (waiting.current || tab === 'legg' ? 4500 : 14500)) load();
+    }, 5000);
+    return () => clearInterval(t);
+  }, [signedIn, load, tab]);
 
   // Alle endringer går hit: vis feil, og hent på nytt etterpå. Returnerer false ved feil.
   const run = useCallback(async (method, path, body) => {
-    try { setError(''); await api(method, path, body); await load(); return true; }
+    try { setError(''); await api(method, path, body); round.current = 0; await load(); return true; }
     catch (e) { setError(e.message); return false; }
   }, [load]);
 

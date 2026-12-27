@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { createApp } from '../app.js';
 
-test('ett varsel når huben faller ut, og ett når den er tilbake', async () => {
+test('bare ett varsel per utfall, og ingen når huben er tilbake', async () => {
   const db = new PGlite();
   await db.exec(fs.readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
   const sql = async (q, p = []) => (await db.query(q, p)).rows;
@@ -18,6 +18,8 @@ test('ett varsel når huben faller ut, og ett når den er tilbake', async () => 
   assert.deepEqual(sent.map(s => s[0]), ['kari@x.no', 'sjef@x.no']);
   assert.equal((await cron()).sent, 0, 'ikke på nytt');
   await db.query('update hubs set last_seen=$1', ['2026-12-27T11:59:00Z']);
-  assert.equal((await cron()).sent, 1);
-  assert.match(sent.at(-1)[1], /på nett igjen/);
+  assert.equal((await cron()).sent, 0, 'ingen e-post når den er tilbake');
+  await db.query('update hubs set last_seen=$1', ['2026-12-27T11:00:00Z']);
+  assert.equal((await cron()).sent, 1, 'nytt utfall varsles');
+  assert.equal(sent.length, 4);
 });

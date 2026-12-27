@@ -43,6 +43,13 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
   const online = h => !!h.last_seen && now() - new Date(h.last_seen) < Math.max(idleSeconds * 3, 90) * 1000;
   const view = d => ({ ieee: d.ieee, hubId: d.hub_id, protocol: d.protocol, vendor: d.vendor, model: d.model, kind: d.kind || d.auto_kind, autoKind: d.auto_kind, name: d.name || d.model || d.ieee, roomId: d.room_id, state: d.state, controls: d.controls || [], plan: d.plan || { on: false } });
 
+  const progress = c => {
+    if (!c) return null;
+    if (c.status === 'confirmed') return c.age < 60 ? { state: 'bekreftet', value: c.payload.value } : null;
+    const failed = c.status === 'failed' || c.status === 'expired' || c.age > 150;
+    return { state: failed ? 'ubekreftet' : 'venter', value: c.payload.value };
+  };
+
   async function homesOf(user, all) {
     const homes = await sql(all ? 'select * from homes where admin_access or owner=$1 order by id' : 'select * from homes where owner=$1 order by id', [user.id]);
     for (const h of homes) {
@@ -50,7 +57,12 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
       await sql('update hubs set watched_until=$2 where home_id=$1', [h.id, at(120000)]);
       const hubs = await sql('select * from hubs where home_id=$1 order by created', [h.id]);
       h.devices = [];
-      for (const b of hubs) h.devices.push(...(await sql('select * from devices where hub_id=$1 order by ieee', [b.id])).map(view));
+      for (const b of hubs) {
+        // Siste temperaturendring per enhet: venter den, er den bekreftet av termostaten, eller kom den aldri fram?
+        const last = await sql(`select distinct on (ieee) ieee, status, payload, extract(epoch from now() - created)::int age from commands
+          where hub_id=$1 and type='setpoint' and created > now() - interval '10 minutes' order by ieee, id desc`, [b.id]);
+        h.devices.push(...(await sql('select * from devices where hub_id=$1 order by ieee', [b.id])).map(d => ({ ...view(d), command: progress(last.find(c => c.ieee === d.ieee)) })));
+      }
       h.hubs = hubs.map(b => ({ id: b.id, online: online(b), version: b.version, lastSeen: b.last_seen, features: b.features || [] }));
       h.mine = h.owner === user.id; delete h.owner;
     }
@@ -266,7 +278,7 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
       }
     }
     if (body.button === true && !hub.home_id) await sql('update hubs set claim_until=$2, claim_ip=$3 where id=$1', [id, at(600000), netOf(req)]);
-    for (const r of (body.results || []).slice(0, 50)) await sql('update commands set status=$3, error=$4 where id=$1 and hub_id=$2', [Number(r.id) || 0, id, r.ok ? 'done' : 'failed', r.error ? String(r.error).slice(0, 200) : null]);
+    for (const r of (body.results || []).slice(0, 50)) await sql("update commands set status=$3, error=$4 where id=$1 and hub_id=$2 and status<>'confirmed'", [Number(r.id) || 0, id, r.ok ? 'done' : 'failed', r.error ? String(r.error).slice(0, 200) : null]);
 
     // Uten eier lagres ingen måledata (personvern).
     let outside = null;
@@ -286,7 +298,11 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
           await sql(`insert into devices(hub_id,ieee,protocol,vendor,model,auto_kind,state,updated,controls) values($1,$2,$3,$4,$5,$6,$7,$8,$9)
             on conflict(hub_id,ieee) do update set vendor=$4, model=$5, auto_kind=$6, state=$7, updated=$8, controls=$9`,
             [id, d.ieee, ['zwave', 'tuya'].includes(d.protocol) ? d.protocol : 'zigbee', d.vendor || null, d.model || null, KINDS.includes(d.kind) ? d.kind : 'annet', JSON.stringify(state), at(), JSON.stringify(Array.isArray(d.controls) ? d.controls.slice(0, 80) : [])]);
-          if (typeof state.temp === 'number') {
+          // Termostaten melder selv ønsket temperatur: da vet vi at endringen kom fram.
+          if (typeof state.setpoint === 'number') await sql(`update commands set status='confirmed' where hub_id=$1 and ieee=$2 and type='setpoint'
+            and status in ('sent','done') and (payload->>'value')::real = $3::real`, [id, d.ieee, state.setpoint]);
+          // En måling fra en enhet som har vært stille i over en time lagres ikke som ny.
+          if (typeof state.temp === 'number' && !(state.age > 3600)) {
             const recent = await one('select 1 from readings where hub_id=$1 and ieee=$2 and at>$3', [id, d.ieee, at(-290000)]);
             if (!recent) await sql('insert into readings(hub_id,ieee,at,temp,setpoint,heating,outdoor) values($1,$2,$3,$4,$5,$6,$7)', [id, d.ieee, at(), state.temp, state.setpoint ?? null, state.heating ?? null, outside]);
           }

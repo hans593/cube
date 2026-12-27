@@ -16,10 +16,12 @@ export function Device({ d, home, run }) {
   // Vis valgt temperatur straks; huben bruker noen sekunder på å svare.
   const [wanted, setWanted] = useState(null);
   const s = d.state || {}, climate = d.kind === 'termostat' || d.kind === 'viftekonvektor';
-  const sp = wanted ?? s.setpoint;
+  const cmd = d.command, sp = wanted ?? (cmd && cmd.state !== 'ubekreftet' ? cmd.value : s.setpoint);
+  const status = wanted != null ? 'sender' : cmd?.state === 'ubekreftet' ? 'ikke bekreftet' : cmd?.state || 'ønsket';
   const step = async by => {
     const v = Math.min(MAX, Math.max(MIN, (sp ?? 20) + by)); setWanted(v);
-    if ((await run('POST', devPath(d) + '/setpoint', { value: v })) === false) setWanted(null);
+    await run('POST', devPath(d) + '/setpoint', { value: v });
+    setWanted(w => (w === v ? null : w));
   };
   return (
     <Card>
@@ -36,11 +38,13 @@ export function Device({ d, home, run }) {
           <View><T style={{ fontSize: 34, fontWeight: '600' }}>{num(s.temp)}°</T><T mut style={s.heating ? { color: C.warn } : null}>{s.heating ? 'Varmer' : 'Romtemperatur'}</T></View>
           <Row>
             <Button label="−" a11y={'Senk temperaturen, ' + d.name} onPress={() => step(-0.5)} />
-            <View style={{ alignItems: 'center', minWidth: 62 }}><T style={{ fontSize: 20 }}>{num(sp)}°</T><T mut>{wanted != null && wanted !== s.setpoint ? 'sendt' : 'ønsket'}</T></View>
+            <View style={{ alignItems: 'center', minWidth: 62 }}><T style={{ fontSize: 20 }}>{num(sp)}°</T><T mut style={status === 'ikke bekreftet' ? { color: C.warn } : null}>{status}</T></View>
             <Button label="+" a11y={'Øk temperaturen, ' + d.name} onPress={() => step(0.5)} />
           </Row>
         </Row>
       )}
+      {s.age > 3600 && <T mut style={{ color: C.warn }}>Ikke hørt fra enheten på {Math.floor(s.age / 3600)} t. Målingene kan være gamle.</T>}
+      {climate && cmd?.state === 'ubekreftet' && <T mut style={{ color: C.warn }}>Termostaten har ikke bekreftet {num(cmd.value)}°. Prøv igjen, eller sjekk at den har strøm.</T>}
       {climate && d.plan?.on && !edit && <T mut>Tidsplan: {num(d.plan.comfort)}° fra {d.plan.from} til {d.plan.to}, ellers {num(d.plan.eco)}°</T>}
       {all && <Controls d={d} run={run} />}
       {edit && (
