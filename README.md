@@ -1,0 +1,45 @@
+# Cube (SmartHeat)
+
+Futurehome Smarthub II som lokal Zigbee-hub, med egen server og app. Adskilt fra smarthus.
+
+    hub/     programmet på huben og installasjonsskriptet
+    server/  API og database (Neon Functions + Postgres)
+    app/     Expo-app (nettside nå, mobil senere): kunde og admin i samme app
+    docs/    flashing.md
+
+## Hva som er testet
+Testet lokalt: server og hubprogram mot ekte Postgres (PGlite) og ekte MQTT-megler, med etterlignet Zigbee2MQTT
+(`cd server && npm test`). Appen er klikket gjennom i demo i Chromium.
+
+**Ikke testet:** ekte Neon, innlogging med Neon Auth, ekte hub, `install.sh`, funksjonsknappen, OTA på hub, mobil (iOS/Android).
+
+**Ikke bygget ennå:** Tuya Wi-Fi, Z-Wave, forvarming, skjerm for forslag (API-et finnes), Claude-kobling.
+
+## Se appen
+    cd app && npm install && npx expo start --web      # uten adresser: demo
+
+## Sette i drift (krever ditt ja)
+1. Nytt Neon-prosjekt «cube». Kjør `server/schema.sql`. Slå på Neon Auth.
+2. Deploy `server/index.js` som Neon Function med miljøvariablene:
+   `DATABASE_URL`, `NEON_AUTH_BASE_URL`, `NEON_AUTH_JWKS_URL`, `ENROLL_KEY` (lang tilfeldig streng),
+   `ADMIN_IDS` (din bruker-ID fra Neon Auth), `ALLOWED_ORIGINS` (adressen til appen), evt. `IDLE_SECONDS`.
+3. Appen bygges med `EXPO_PUBLIC_API_URL` og `EXPO_PUBLIC_AUTH_URL` (adresser, ikke hemmeligheter):
+   `npx expo export -p web`, og legg `dist/` på GitHub Pages eller Netlify. Legg adressen inn som trusted domain i Neon Auth.
+4. Hub: følg `docs/flashing.md`, så `bash hub/install.sh`.
+
+## Legge til en hub
+Trykk på knappen på huben (eller `cube-claim` over SSH), og skriv hub-ID i appen innen 10 minutter.
+
+## Oppdatere huber (OTA)
+    node scripts/sign-release.mjs keygen     # én gang, FØR install.sh på første hub (lager hub/release.pub)
+    node scripts/sign-release.mjs 0.2.0      # lager dist/cube-agent-0.2.0.tar.gz, sha256 og signatur
+Legg pakken et sted med https-adresse uten innlogging, registrer versjonen (`POST /api/admin/releases`) og rull ut fra Admin.
+Uten `release.pub` på huben avvises alle oppdateringer. Ruller tilbake hvis ny versjon ikke får kontakt etter 3 oppstarter.
+OTA gjelder Cube-programmet, ikke Linux eller Zigbee2MQTT.
+
+## Kostnad
+Huben spør hvert 60. sekund (`IDLE_SECONDS`) og hvert 5. sekund når noen har appen oppe. Da sover ikke databasen,
+så regn med at Neons gratisplan går tom i løpet av måneden.
+
+## Aldri i git
+Nøkler, `configuration.yaml` fra huben, `coordinator_backup.json`, `radio-backup/`, bildefiler og firmware.

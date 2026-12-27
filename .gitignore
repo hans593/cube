@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.expo/
+.env*
+*.pem
+*.img
+*.gbl
+*.bin
+radio-backup/
+coordinator_backup.json
+secret.yaml

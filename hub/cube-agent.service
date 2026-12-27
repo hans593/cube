@@ -1,0 +1,12 @@
+[Unit]
+Description=Cube-agent
+After=network-online.target mosquitto.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+[Service]
+ExecStartPre=/opt/cube/boot.sh
+ExecStart=/usr/bin/node /opt/cube/current/agent.js
+Restart=always
+RestartSec=20
+[Install]
+WantedBy=multi-user.target

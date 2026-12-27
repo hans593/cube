@@ -1,0 +1,4 @@
+#!/bin/sh
+# Samme som å trykke på knappen på huben.
+touch /opt/cube/state/claim && echo "Hub-ID: $(node -p 'require("/etc/cube/agent.json").hubId')"
+echo "Legg den til i appen innen 10 minutter."

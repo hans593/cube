@@ -1,0 +1,37 @@
+-- Cube: eget Neon-prosjekt, adskilt fra smarthus. Trygt å kjøre flere ganger.
+create table if not exists homes (
+  id serial primary key, owner text not null, name text not null,
+  lat real, lon real, outdoor real, outdoor_at timestamptz,
+  admin_access boolean not null default true, created timestamptz not null default now());
+create table if not exists rooms (
+  id serial primary key, home_id int not null references homes(id) on delete cascade, name text not null);
+create table if not exists hubs (
+  id text primary key, secret_hash text not null, home_id int references homes(id) on delete set null,
+  claim_until timestamptz, watched_until timestamptz, last_seen timestamptz,
+  version text, target_version text, created timestamptz not null default now());
+create table if not exists devices (
+  hub_id text not null references hubs(id) on delete cascade, ieee text not null,
+  protocol text not null default 'zigbee', vendor text, model text,
+  auto_kind text not null default 'annet', kind text, name text,
+  room_id int references rooms(id) on delete set null,
+  state jsonb not null default '{}', updated timestamptz not null default now(),
+  primary key (hub_id, ieee));
+create table if not exists commands (
+  id serial primary key, hub_id text not null references hubs(id) on delete cascade, ieee text,
+  type text not null, payload jsonb not null default '{}', status text not null default 'queued',
+  error text, actor text not null, created timestamptz not null default now());
+create table if not exists readings (
+  hub_id text not null, ieee text not null, at timestamptz not null default now(),
+  temp real, setpoint real, heating boolean, outdoor real);
+create index if not exists readings_i on readings (hub_id, ieee, at);
+create table if not exists releases (
+  version text primary key, url text not null, sha256 text not null, signature text not null,
+  created timestamptz not null default now());
+-- Klargjort for Claude: forslag lagres, og et menneske godkjenner. Ingen AI er koblet til.
+create table if not exists suggestions (
+  id serial primary key, hub_id text not null, ieee text not null, value real not null,
+  reason text not null, source text not null default 'manuell', status text not null default 'venter',
+  created timestamptz not null default now(), decided_by text);
+create table if not exists audit (
+  id serial primary key, at timestamptz not null default now(), actor text not null,
+  action text not null, hub_id text, detail jsonb not null default '{}');

@@ -1,0 +1,224 @@
+// Cube-API. Huben kobler seg ut hit (ingen åpne porter hjemme). Appen bruker /api/*, huben bruker /hub/*.
+// createApp får database, innlogging og klokke utenfra, så alt kan testes uten Neon.
+export const MIN_SP = 5, MAX_SP = 30;
+const KINDS = ['termostat', 'viftekonvektor', 'repeater', 'styringsenhet', 'annet'];
+
+export function createApp({ sql, verify, adminIds = [], enrollKey = '', idleSeconds = 60, origins = [], outdoor = fetchOutdoor, now = () => new Date() }) {
+  const one = async (q, p) => (await sql(q, p))[0];
+  const audit = (actor, action, hub, detail = {}) => sql('insert into audit(actor,action,hub_id,detail) values($1,$2,$3,$4)', [actor, action, hub, JSON.stringify(detail)]);
+  const at = (ms = 0) => new Date(now().getTime() + ms).toISOString();
+
+  class Err extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+  const need = (c, status, msg) => { if (!c) throw new Err(status, msg); };
+  const text = (v, max = 60) => { need(typeof v === 'string' && v.trim() && v.trim().length <= max, 400, 'Mangler eller for langt navn'); return v.trim(); };
+
+  // Eier har alltid tilgang. Admin bare når hjemmet tillater det.
+  async function home(user, id) {
+    const h = await one('select * from homes where id=$1', [Number(id) || 0]);
+    need(h && (h.owner === user.id || (user.admin && h.admin_access)), 404, 'Fant ikke hjemmet');
+    return h;
+  }
+  async function hubFor(user, hubId) {
+    const hub = await one('select * from hubs where id=$1', [hubId]);
+    need(hub && hub.home_id, 404, 'Fant ikke huben');
+    const h = await home(user, hub.home_id);
+    if (h.owner !== user.id) await audit(user.id, 'admin-tilgang', hubId);
+    return { hub, home: h };
+  }
+  const queue = (user, hubId, ieee, type, payload = {}) =>
+    one('insert into commands(hub_id,ieee,type,payload,actor) values($1,$2,$3,$4,$5) returning id', [hubId, ieee, type, JSON.stringify(payload), user.id]);
+  const online = h => !!h.last_seen && now() - new Date(h.last_seen) < Math.max(idleSeconds * 3, 90) * 1000;
+  const view = d => ({ ieee: d.ieee, hubId: d.hub_id, protocol: d.protocol, vendor: d.vendor, model: d.model, kind: d.kind || d.auto_kind, autoKind: d.auto_kind, name: d.name || d.model || d.ieee, roomId: d.room_id, state: d.state });
+
+  async function homesOf(user, all) {
+    const homes = await sql(all ? 'select * from homes where admin_access or owner=$1 order by id' : 'select * from homes where owner=$1 order by id', [user.id]);
+    for (const h of homes) {
+      h.rooms = await sql('select id,name from rooms where home_id=$1 order by id', [h.id]);
+      await sql('update hubs set watched_until=$2 where home_id=$1', [h.id, at(120000)]);
+      const hubs = await sql('select * from hubs where home_id=$1 order by created', [h.id]);
+      h.devices = [];
+      for (const b of hubs) h.devices.push(...(await sql('select * from devices where hub_id=$1 order by ieee', [b.id])).map(view));
+      h.hubs = hubs.map(b => ({ id: b.id, online: online(b), version: b.version, lastSeen: b.last_seen }));
+      h.mine = h.owner === user.id; delete h.owner;
+    }
+    return homes;
+  }
+
+  async function api(user, method, path, body) {
+    const p = path.split('/').filter(Boolean).map(decodeURIComponent); // ['api', ...]
+    const [, a, b, c, d] = p;
+    if (a === 'me') return { id: user.id, email: user.email, admin: user.admin };
+    if (a === 'homes' && method === 'GET') return { homes: await homesOf(user, false) };
+    if (a === 'homes' && method === 'POST' && !b) {
+      const coord = (v, m) => (typeof v === 'number' && Math.abs(v) <= m ? Math.round(v * 100) / 100 : null);
+      return one('insert into homes(owner,name,lat,lon) values($1,$2,$3,$4) returning id', [user.id, text(body.name), coord(body.lat, 90), coord(body.lon, 180)]);
+    }
+    if (a === 'homes' && method === 'PATCH') {
+      const h = await home(user, b);
+      need(h.owner === user.id, 403, 'Bare eieren kan endre samtykket');
+      await sql('update homes set admin_access=$2 where id=$1', [h.id, !!body.adminAccess]);
+      return { ok: true };
+    }
+    if (a === 'rooms' && method === 'POST') { const h = await home(user, body.homeId); return one('insert into rooms(home_id,name) values($1,$2) returning id', [h.id, text(body.name)]); }
+    if (a === 'rooms' && method === 'DELETE') {
+      const r = await one('select * from rooms where id=$1', [Number(b) || 0]); need(r, 404, 'Fant ikke rommet');
+      await home(user, r.home_id); await sql('delete from rooms where id=$1', [r.id]); return { ok: true };
+    }
+    if (a === 'claim' && method === 'POST') {
+      const h = await home(user, body.homeId);
+      const id = String(body.hubId || '').trim().toUpperCase();
+      // Atomisk: virker bare når knappen på huben nylig er trykket og ingen eier den.
+      const hit = await one('update hubs set home_id=$1, claim_until=null where id=$2 and home_id is null and claim_until>$3 returning id', [h.id, id, at()]);
+      need(hit, 409, 'Fikk ikke lagt til. Sjekk ID, trykk på knappen på huben og prøv igjen innen 10 minutter.');
+      await audit(user.id, 'hub-lagt-til', id); return { ok: true };
+    }
+    if (a === 'hubs' && method === 'DELETE') {
+      const { hub } = await hubFor(user, b);
+      await sql('update hubs set home_id=null, claim_until=null where id=$1', [hub.id]);
+      await sql('update devices set room_id=null, name=null, kind=null where hub_id=$1', [hub.id]);
+      await sql("update commands set status='expired' where hub_id=$1 and status in ('queued','sent')", [hub.id]);
+      await sql('delete from readings where hub_id=$1', [hub.id]);
+      await audit(user.id, 'hub-fjernet', hub.id); return { ok: true };
+    }
+    if (a === 'hubs' && c === 'permit-join' && method === 'POST') {
+      const { hub } = await hubFor(user, b); await queue(user, hub.id, null, 'permit_join', { seconds: 254 });
+      await audit(user.id, 'paring-startet', hub.id); return { ok: true };
+    }
+    if (a === 'devices') {
+      const { hub, home: h } = await hubFor(user, b);
+      const dev = await one('select * from devices where hub_id=$1 and ieee=$2', [hub.id, c]); need(dev, 404, 'Fant ikke enheten');
+      if (method === 'PATCH') {
+        if (body.name !== undefined) await sql('update devices set name=$3 where hub_id=$1 and ieee=$2', [hub.id, c, text(body.name)]);
+        if (body.kind !== undefined) { need(KINDS.includes(body.kind), 400, 'Ukjent type'); await sql('update devices set kind=$3 where hub_id=$1 and ieee=$2', [hub.id, c, body.kind]); }
+        if (body.roomId !== undefined) {
+          if (body.roomId !== null) need(await one('select 1 from rooms where id=$1 and home_id=$2', [Number(body.roomId) || 0, h.id]), 400, 'Rommet hører ikke til hjemmet');
+          await sql('update devices set room_id=$3 where hub_id=$1 and ieee=$2', [hub.id, c, body.roomId]);
+        }
+        return { ok: true };
+      }
+      if (method === 'DELETE') { await queue(user, hub.id, c, 'remove'); await audit(user.id, 'enhet-fjernet', hub.id, { ieee: c }); return { ok: true }; }
+      if (d === 'setpoint' && method === 'POST') {
+        const v = Math.round(Number(body.value) * 2) / 2;
+        need(v >= MIN_SP && v <= MAX_SP, 400, `Temperaturen må være ${MIN_SP}–${MAX_SP} °C`);
+        need(['termostat', 'viftekonvektor'].includes(dev.kind || dev.auto_kind), 400, 'Enheten har ikke temperaturstyring');
+        await sql("update commands set status='expired' where hub_id=$1 and ieee=$2 and type='setpoint' and status='queued'", [hub.id, c]);
+        await queue(user, hub.id, c, 'setpoint', { value: v }); await audit(user.id, 'settpunkt', hub.id, { ieee: c, value: v });
+        return { ok: true };
+      }
+    }
+    if (a === 'suggestions') {
+      if (method === 'GET') return { suggestions: await sql("select s.* from suggestions s join hubs b on b.id=s.hub_id join homes h on h.id=b.home_id where h.owner=$1 and s.status='venter' order by s.id", [user.id]) };
+      const s = await one("select * from suggestions where id=$1 and status='venter'", [Number(b) || 0]); need(s, 404, 'Fant ikke forslaget');
+      await hubFor(user, s.hub_id);
+      const approve = body.approve === true;
+      if (approve) { need(s.value >= MIN_SP && s.value <= MAX_SP, 400, 'Utenfor grensene'); await queue(user, s.hub_id, s.ieee, 'setpoint', { value: s.value }); }
+      await sql('update suggestions set status=$2, decided_by=$3 where id=$1', [s.id, approve ? 'godkjent' : 'avvist', user.id]);
+      return { ok: true };
+    }
+    if (a === 'admin') {
+      need(user.admin, 403, 'Bare for admin');
+      if (b === 'overview') {
+        const hubs = await sql('select h.id,h.version,h.target_version,h.last_seen,h.home_id,m.name home, m.admin_access, (select count(*)::int from devices d where d.hub_id=h.id) devices from hubs h left join homes m on m.id=h.home_id order by h.created');
+        return { hubs: hubs.map(h => ({ ...h, home: h.admin_access === false ? '(privat)' : h.home, online: online(h) })), releases: await sql('select version,created from releases order by created desc'), homes: await homesOf(user, true), log: await sql('select * from audit order by id desc limit 50') };
+      }
+      if (b === 'releases' && method === 'POST') {
+        need(/^\d+\.\d+\.\d+$/.test(body.version || ''), 400, 'Versjon skal være på formen 1.2.3');
+        need(/^https:\/\//.test(body.url || '') && /^[0-9a-f]{64}$/.test(body.sha256 || '') && /^[A-Za-z0-9+/=]{80,100}$/.test(body.signature || ''), 400, 'Mangler https-adresse, sha256 eller signatur');
+        await sql('insert into releases(version,url,sha256,signature) values($1,$2,$3,$4)', [body.version, body.url, body.sha256, body.signature]);
+        await audit(user.id, 'versjon-lagt-inn', null, { version: body.version }); return { ok: true };
+      }
+      if (b === 'rollout' && method === 'POST') {
+        need(await one('select 1 from releases where version=$1', [body.version]), 404, 'Ukjent versjon');
+        need(Array.isArray(body.hubIds) && body.hubIds.length, 400, 'Velg minst én hub');
+        for (const id of body.hubIds) await sql('update hubs set target_version=$2 where id=$1', [id, body.version]);
+        await audit(user.id, 'utrulling', null, { version: body.version, hubs: body.hubIds }); return { ok: true };
+      }
+    }
+    throw new Err(404, 'Finnes ikke');
+  }
+
+  async function sha(s) { return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join(''); }
+  const validId = id => /^CUBE-[0-9A-F]{4}-[0-9A-F]{4}$/.test(id);
+
+  async function hubApi(req, path, body) {
+    const id = req.headers.get('x-hub-id') || '', secret = (req.headers.get('authorization') || '').replace(/^Bearer\s*/, '');
+    need(validId(id) && secret.length >= 32, 401, 'Ugyldig hub');
+    const hash = await sha(secret);
+    if (path === '/hub/register') {
+      const have = await one('select secret_hash from hubs where id=$1', [id]);
+      if (have) { need(have.secret_hash === hash, 409, 'ID-en er i bruk'); return { ok: true }; }
+      need(!enrollKey || req.headers.get('x-enroll-key') === enrollKey, 401, 'Feil registreringsnøkkel');
+      await sql('insert into hubs(id,secret_hash) values($1,$2)', [id, hash]); return { ok: true };
+    }
+    need(path === '/hub/sync', 404, 'Finnes ikke');
+    const hub = await one('select * from hubs where id=$1 and secret_hash=$2', [id, hash]); need(hub, 401, 'Ukjent hub');
+    await sql('update hubs set last_seen=$2, version=$3 where id=$1', [id, at(), String(body.version || '').slice(0, 20)]);
+    if (body.button === true && !hub.home_id) await sql('update hubs set claim_until=$2 where id=$1', [id, at(600000)]);
+    for (const r of (body.results || []).slice(0, 50)) await sql('update commands set status=$3, error=$4 where id=$1 and hub_id=$2', [Number(r.id) || 0, id, r.ok ? 'done' : 'failed', r.error ? String(r.error).slice(0, 200) : null]);
+
+    // Uten eier lagres ingen måledata (personvern).
+    let outside = null;
+    if (hub.home_id) {
+      const h = await one('select * from homes where id=$1', [hub.home_id]);
+      outside = h.outdoor;
+      if (h.lat != null && h.lon != null && (!h.outdoor_at || now() - new Date(h.outdoor_at) > 3600000)) {
+        outside = await outdoor(h.lat, h.lon).catch(() => null) ?? h.outdoor;
+        await sql('update homes set outdoor=$2, outdoor_at=$3 where id=$1', [h.id, outside, at()]);
+      }
+      if (Array.isArray(body.devices)) {
+        const seen = [];
+        for (const d of body.devices.slice(0, 200)) {
+          if (typeof d.ieee !== 'string' || !d.ieee) continue;
+          seen.push(d.ieee);
+          const state = d.state && typeof d.state === 'object' ? d.state : {};
+          await sql(`insert into devices(hub_id,ieee,protocol,vendor,model,auto_kind,state,updated) values($1,$2,$3,$4,$5,$6,$7,$8)
+            on conflict(hub_id,ieee) do update set vendor=$4, model=$5, auto_kind=$6, state=$7, updated=$8`,
+            [id, d.ieee, d.protocol === 'zwave' ? 'zwave' : 'zigbee', d.vendor || null, d.model || null, KINDS.includes(d.kind) ? d.kind : 'annet', JSON.stringify(state), at()]);
+          if (typeof state.temp === 'number') {
+            const recent = await one('select 1 from readings where hub_id=$1 and ieee=$2 and at>$3', [id, d.ieee, at(-290000)]);
+            if (!recent) await sql('insert into readings(hub_id,ieee,at,temp,setpoint,heating,outdoor) values($1,$2,$3,$4,$5,$6,$7)', [id, d.ieee, at(), state.temp, state.setpoint ?? null, state.heating ?? null, outside]);
+          }
+        }
+        if (body.complete === true) for (const old of await sql('select ieee from devices where hub_id=$1', [id]))
+          if (!seen.includes(old.ieee)) await sql('delete from devices where hub_id=$1 and ieee=$2', [id, old.ieee]);
+      }
+    }
+    // Gamle kommandoer utføres ikke: en hub som har vært borte skal ikke plutselig endre temperaturen.
+    await sql("update commands set status='expired' where hub_id=$1 and status='queued' and created < now() - interval '10 minutes'", [id]);
+    const commands = hub.home_id ? await sql("update commands set status='sent' where hub_id=$1 and status='queued' returning id,ieee,type,payload", [id]) : [];
+    commands.sort((a, b) => a.id - b.id);
+    const update = hub.target_version && hub.target_version !== body.version ? await one('select version,url,sha256,signature from releases where version=$1', [hub.target_version]) : null;
+    const watched = hub.watched_until && new Date(hub.watched_until) > now();
+    return { claimed: !!hub.home_id, commands, update, nextSeconds: watched || !hub.home_id ? 5 : idleSeconds };
+  }
+
+  return async function handle(req) {
+    const origin = req.headers.get('origin') || '';
+    const headers = { 'content-type': 'application/json', 'cache-control': 'no-store', vary: 'Origin', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS' };
+    if (origins.includes(origin)) headers['access-control-allow-origin'] = origin;
+    const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers });
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+    try {
+      const path = new URL(req.url).pathname;
+      const raw = req.method === 'GET' ? '' : await req.text();
+      need(raw.length < 500000, 413, 'For stor forespørsel');
+      let body = {}; try { body = raw ? JSON.parse(raw) : {}; } catch { need(false, 400, 'Ugyldig JSON'); }
+      need(body && typeof body === 'object', 400, 'Ugyldig JSON');
+      if (path.startsWith('/hub/')) return reply(await hubApi(req, path, body));
+      need(path.startsWith('/api/'), 404, 'Finnes ikke');
+      const t = await verify((req.headers.get('authorization') || '').replace(/^Bearer\s*/, ''));
+      need(t?.sub, 401, 'Logg inn på nytt');
+      return reply(await api({ id: t.sub, email: t.email, admin: adminIds.includes(t.sub) }, req.method, path, body));
+    } catch (e) {
+      if (e.status) return reply({ error: e.message }, e.status);
+      console.error(e.message); return reply({ error: 'Noe gikk galt' }, 500);
+    }
+  };
+}
+
+// Utetemperatur fra MET Norge (gratis, krever at vi sier hvem vi er).
+export async function fetchOutdoor(lat, lon) {
+  const r = await fetch(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${lat}&lon=${lon}`, { headers: { 'user-agent': 'smartheat-cube/0.1 github.com/hans593/cube-hub' }, signal: AbortSignal.timeout(4000) });
+  if (!r.ok) return null;
+  return (await r.json()).properties.timeseries[0].data.instant.details.air_temperature ?? null;
+}

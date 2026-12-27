@@ -1,0 +1,131 @@
+// Kjører på huben: henter kommandoer fra serveren og sender dem til Zigbee2MQTT, og melder status tilbake.
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawn, execFileSync } from 'node:child_process';
+
+export const clampSetpoint = v => (Number.isFinite(v) && v >= 5 && v <= 30 ? v : null);
+
+const features = d => (d.definition?.exposes || []).flatMap(e => (e.type === 'climate' ? e.features || [] : []));
+export function classify(d) {
+  const f = features(d).map(x => x.name), desc = d.definition?.description || '';
+  if (/control box/i.test(desc)) return 'styringsenhet';
+  if (f.length) return /fan ?coil|fcu/i.test(desc) || (d.definition.exposes || []).some(e => e.type === 'climate' && (e.features || []).some(x => x.name === 'fan_mode')) ? 'viftekonvektor' : 'termostat';
+  if (d.type === 'Router' && (/repeater|range extender/i.test(desc) || !(d.definition?.exposes || []).some(e => e.type === 'switch' || e.type === 'light'))) return 'repeater';
+  return 'annet';
+}
+export const setpointProperty = d => features(d).find(x => /heating_setpoint/.test(x.name))?.property || null;
+
+export function summarize(d, s = {}) {
+  const prop = setpointProperty(d), num = v => (typeof v === 'number' ? v : undefined);
+  const state = { temp: num(s.local_temperature ?? s.temperature), setpoint: num(prop ? s[prop] : undefined), battery: num(s.battery), link: num(s.linkquality),
+    heating: s.running_state !== undefined ? s.running_state === 'heat' : typeof s.heating === 'string' ? s.heating === 'ON' : undefined };
+  return { ieee: d.ieee_address, protocol: 'zigbee', vendor: d.definition?.vendor, model: d.definition?.model, kind: classify(d), state };
+}
+
+export function verifyUpdate(buf, update, publicKeyPem) {
+  if (!/^\d+\.\d+\.\d+$/.test(update.version)) return false;
+  if (crypto.createHash('sha256').update(buf).digest('hex') !== update.sha256) return false;
+  // Signaturen dekker både versjon og innhold, så en gammel pakke ikke kan utgi seg for å være ny.
+  return crypto.verify(null, Buffer.from(update.version + '\n' + update.sha256), publicKeyPem, Buffer.from(update.signature, 'base64'));
+}
+
+export async function createAgent({ config, mqtt, fetchFn = fetch, log = console.log, installUpdate }) {
+  const devices = new Map(), states = new Map();
+  let listed = false, button = false, results = [], failedVersion = null;
+  const base = config.baseTopic || 'zigbee2mqtt';
+  mqtt.on('message', (topic, payload) => {
+    if (!topic.startsWith(base + '/')) return;
+    const rest = topic.slice(base.length + 1);
+    let data; try { data = JSON.parse(payload.toString()); } catch { return; }
+    if (rest === 'bridge/devices' && Array.isArray(data)) {
+      devices.clear(); for (const d of data) if (d.type !== 'Coordinator') devices.set(d.ieee_address, d); listed = true;
+    } else if (!rest.startsWith('bridge/') && !/\/(set|get|availability)$/.test(rest)) states.set(rest, data);
+  });
+  await mqtt.subscribeAsync(base + '/#');
+
+  const headers = { 'content-type': 'application/json', 'x-hub-id': config.hubId, authorization: 'Bearer ' + config.secret };
+  const post = async (p, body, extra) => {
+    const r = await fetchFn(config.server + p, { method: 'POST', headers: { ...headers, ...extra }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+    if (!r.ok) throw new Error(p + ' svarte ' + r.status);
+    return r.json();
+  };
+
+  async function run(c) {
+    if (c.type === 'permit_join') return mqtt.publishAsync(base + '/bridge/request/permit_join', JSON.stringify({ time: Math.min(Number(c.payload.seconds) || 254, 254) }));
+    const d = devices.get(c.ieee); if (!d) throw new Error('ukjent enhet');
+    if (c.type === 'remove') return mqtt.publishAsync(base + '/bridge/request/device/remove', JSON.stringify({ id: c.ieee }));
+    if (c.type === 'setpoint') {
+      const v = clampSetpoint(c.payload.value), prop = setpointProperty(d);
+      if (v === null || !prop) throw new Error('kan ikke sette temperatur');
+      return mqtt.publishAsync(`${base}/${d.friendly_name}/set`, JSON.stringify({ [prop]: v }));
+    }
+    throw new Error('ukjent kommando');
+  }
+
+  return {
+    pressButton() { button = true; log('Knappen er trykket: huben kan legges til i 10 minutter'); },
+    register: () => post('/hub/register', {}, config.enrollKey ? { 'x-enroll-key': config.enrollKey } : {}),
+    async sync() {
+      const sent = results, pressed = button;
+      const list = [...devices.values()].map(d => summarize(d, states.get(d.friendly_name)));
+      const res = await post('/hub/sync', { version: config.version, button: pressed, results: sent, devices: list, complete: listed });
+      results = results.slice(sent.length); if (pressed) button = false;
+      for (const c of res.commands || []) {
+        try { await run(c); results.push({ id: c.id, ok: true }); }
+        catch (e) { results.push({ id: c.id, ok: false, error: e.message }); }
+      }
+      if (res.update && res.update.version !== failedVersion && installUpdate) {
+        try { await installUpdate(res.update); } catch (e) { failedVersion = res.update.version; log('Oppdatering avvist: ' + e.message); }
+      }
+      return res;
+    },
+  };
+}
+
+async function main() {
+  const dir = '/etc/cube', root = '/opt/cube';
+  const config = JSON.parse(fs.readFileSync(path.join(dir, 'agent.json'), 'utf8'));
+  config.version = fs.readFileSync(new URL('./VERSION', import.meta.url), 'utf8').trim();
+  const { default: mqttLib } = await import('mqtt');
+  const mqtt = await mqttLib.connectAsync(config.mqtt || 'mqtt://localhost');
+
+  const installUpdate = async u => {
+    if (!u.url.startsWith('https://')) throw new Error('krever https');
+    const buf = Buffer.from(await (await fetch(u.url, { signal: AbortSignal.timeout(120000) })).arrayBuffer());
+    if (!verifyUpdate(buf, u, fs.readFileSync(path.join(dir, 'release.pub')))) throw new Error('signaturen stemmer ikke');
+    const target = path.join(root, 'releases', u.version);
+    fs.rmSync(target, { recursive: true, force: true }); fs.mkdirSync(target, { recursive: true });
+    execFileSync('tar', ['-xzf', '-', '-C', target], { input: buf });
+    execFileSync('npm', ['ci', '--omit=dev', '--no-audit', '--no-fund'], { cwd: target });
+    fs.writeFileSync(path.join(root, 'state/previous'), fs.realpathSync(path.join(root, 'current')));
+    fs.writeFileSync(path.join(root, 'state/attempts'), '0');
+    const tmp = path.join(root, 'current.tmp'); fs.rmSync(tmp, { force: true }); fs.symlinkSync(target, tmp); fs.renameSync(tmp, path.join(root, 'current'));
+    console.log('Oppdatert til ' + u.version + ', starter på nytt'); process.exit(0);
+  };
+
+  const agent = await createAgent({ config, mqtt, installUpdate });
+  // Funksjonsknappen: GPIO3_A0, aktiv lav. Virker den ikke, kan «cube-claim» kjøres i stedet.
+  const gpio = spawn('gpiomon', ['-c', 'gpiochip3', '-e', 'falling', '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
+  gpio.stdout.on('data', () => agent.pressButton());
+  gpio.on('error', e => console.log('Knappen kan ikke leses: ' + e.message));
+  const flag = path.join(root, 'state/claim');
+
+  let registered = false, wait = 5;
+  for (;;) {
+    if (fs.existsSync(flag)) { fs.rmSync(flag); agent.pressButton(); }
+    try {
+      if (!registered) { await agent.register(); registered = true; }
+      const res = await agent.sync();
+      wait = Math.min(Math.max(res.nextSeconds || 60, 3), 900);
+      fs.rmSync(path.join(root, 'state/previous'), { force: true }); // ny versjon er bekreftet
+    } catch (e) { console.log(e.message); wait = Math.min(wait * 2, 120); }
+    // Sov i korte steg, så knappetrykk sendes med en gang.
+    const until = Date.now() + wait * 1000; let pressed = false;
+    const stop = () => { pressed = true; };
+    gpio.stdout.once('data', stop);
+    while (Date.now() < until && !pressed && !fs.existsSync(flag)) await new Promise(r => setTimeout(r, 500));
+    gpio.stdout.off('data', stop);
+  }
+}
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === new URL(import.meta.url).pathname) main().catch(e => { console.error(e); process.exit(1); });
