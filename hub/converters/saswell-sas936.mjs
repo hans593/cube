@@ -1,4 +1,4 @@
-// Saswell SAS936WCHB-7-DFZ (gulvvarme). Ikke i Zigbee2MQTT ennå. Datapunktene er tatt fra søstermodellen SAS936RHB-7-Z03.
+// Saswell SAS936WCHB-7-DFZ (gulvvarme). Ikke i Zigbee2MQTT ennå. Datapunkt 1, 16 og 50 er målt på termostaten. Resten er fra søstermodellen SAS936RHB-7-Z03.
 import * as exposes from 'zigbee-herdsman-converters/lib/exposes';
 import * as tuya from 'zigbee-herdsman-converters/lib/tuya';
 
@@ -34,12 +34,13 @@ export default {
   ],
   meta: {
     tuyaDatapoints: [
-      [102, 'local_temperature', tuya.valueConverter.divideBy10],
-      [103, 'current_heating_setpoint', tuya.valueConverter.divideBy10],
-      [101, 'system_mode', {
-        to: async (v, meta) => { await tuya.sendDataPointBool(meta.device.endpoints[0], 101, v === 'heat', 'dataRequest', 1); },
-        from: v => (v === true ? 'heat' : 'off'),
+      // Målt hos bruker: 1 = av/på, 16 = lufttemperatur, 50 = innstilt temperatur.
+      [1, 'system_mode', {
+        to: async (v, meta) => { await tuya.sendDataPointBool(meta.device.endpoints[0], 1, v === 'heat', 'dataRequest', 1); },
+        from: v => (v === true || v === 1 ? 'heat' : 'off'),
       }],
+      [16, 'local_temperature', tuya.valueConverter.divideBy10],
+      [50, 'current_heating_setpoint', tuya.valueConverter.divideBy10],
       [3, 'heating_demand', { from: v => ((Array.isArray(v) ? v[v.length - 1] : v) === 1 ? 'ON' : 'OFF') }],
       [40, 'child_lock', tuya.valueConverter.lockUnlock],
     ],
