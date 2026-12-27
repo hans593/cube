@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { prepareZwave } from '../../hub/zwave.js';
+import { prepareZwave, isVirtual } from '../../hub/zwave.js';
 
 test('Z-Wave klargjøres én gang, uten å ødelegge oppstartsfila', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zw-')), envFile = path.join(dir, 'env'), port = path.join(dir, 'tty');
@@ -14,4 +14,11 @@ test('Z-Wave klargjøres én gang, uten å ødelegge oppstartsfila', () => {
   assert.equal(fs.readFileSync(path.join(dir, 'zwave.json'), 'utf8'), keys);
   assert.equal(JSON.parse(keys).securityKeys.S0_Legacy.length, 32);
   fs.rmSync(dir, { recursive: true });
+});
+
+test('Virtuelle Z-Wave-noder skjules, ekte repeatere vises', () => {
+  const node = (generic, specific) => ({ deviceClass: { generic: { key: generic }, specific: { key: specific } } });
+  assert.equal(isVirtual(node(0x0f, 0x02)), true);
+  assert.equal(isVirtual(node(0x0f, 0x01)), false);
+  assert.equal(isVirtual(node(0x08, 0x06)), false);
 });

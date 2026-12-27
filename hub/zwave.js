@@ -36,6 +36,9 @@ export function prepareZwave({ dir, envFile = '/boot/armbianEnv.txt', port = '/d
   }
 }
 
+// Brikken kan selv lage «virtuelle noder» (repeater-klasse 0x0F, undertype 0x02). Det er ikke fysiske enheter.
+export const isVirtual = n => n.deviceClass?.generic?.key === 0x0f && n.deviceClass?.specific?.key === 0x02;
+
 export async function createZwave({ config, log = console.log, lib }) {
   const z = lib || (await import('zwave-js'));
   const keys = Object.fromEntries(Object.entries(config.securityKeys || {}).map(([k, v]) => [k, Buffer.from(v, 'hex')]));
@@ -48,7 +51,7 @@ export async function createZwave({ config, log = console.log, lib }) {
   driver.once('driver ready', () => { driver.controller.once?.('all nodes ready', () => {}); ready = true; log('Z-Wave er klar'); });
   driver.start().catch(e => log('Z-Wave startet ikke: ' + e.message));
 
-  const nodes = () => [...driver.controller.nodes.values()].filter(n => n.id !== driver.controller.ownNodeId);
+  const nodes = () => [...driver.controller.nodes.values()].filter(n => n.id !== driver.controller.ownNodeId && !isVirtual(n));
   // Bare S2 uten PIN-kode (og usikret), så ingen må taste inn koder.
   const userCallbacks = {
     grantSecurityClasses: async req => ({ securityClasses: req.securityClasses.filter(c => c === z.SecurityClass?.S2_Unauthenticated), clientSideAuth: false }),
