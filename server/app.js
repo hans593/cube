@@ -91,8 +91,8 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
           catch (e) { hit = { at: now(), devices: [], error: e.show ? e.message : 'Fikk ikke hentet data' }; }
           cache.set(row.secret, hit);
         }
-        const placed = new Map((await sql('select device, room_id from integration_places where home_id=$1 and provider=$2', [h.id, row.provider])).map(x => [x.device, x.room_id]));
-        items.push({ provider: row.provider, devices: hit.devices.map(x => ({ ...x, roomId: placed.get(x.id) ?? null })), error: hit.error || null });
+        const placed = new Map((await sql('select device, room_id, name from integration_places where home_id=$1 and provider=$2', [h.id, row.provider])).map(x => [x.device, x]));
+        items.push({ provider: row.provider, devices: hit.devices.map(x => ({ ...x, name: placed.get(x.id)?.name || x.name, roomId: placed.get(x.id)?.room_id ?? null })), error: hit.error || null });
       }
       return { items };
     }
@@ -103,13 +103,17 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
       await audit(user.id, 'integrasjon-fjernet', null, { home: h.id, provider }); return { ok: true };
     }
     need(method === 'POST', 404, 'Finnes ikke');
-    if (provider && body.roomId !== undefined) { // hvilket rom enheten hører til (bare hos oss)
+    if (provider && (body.roomId !== undefined || body.name !== undefined)) { // rom og eget navn, lagres bare hos oss
       const device = String(body.device || '').slice(0, 200);
       need(device && await one('select 1 as x from integrations where home_id=$1 and provider=$2', [h.id, provider]), 404, 'Fant ikke enheten');
-      if (body.roomId === null) await sql('delete from integration_places where home_id=$1 and provider=$2 and device=$3', [h.id, provider, device]);
-      else {
-        need(Number.isInteger(body.roomId) && await one('select 1 as x from rooms where id=$1 and home_id=$2', [body.roomId, h.id]), 404, 'Fant ikke rommet');
-        await sql('insert into integration_places(home_id,provider,device,room_id) values($1,$2,$3,$4) on conflict(home_id,provider,device) do update set room_id=$4', [h.id, provider, device, body.roomId]);
+      const key = [h.id, provider, device];
+      if (body.roomId !== undefined) {
+        need(body.roomId === null || (Number.isInteger(body.roomId) && await one('select 1 as x from rooms where id=$1 and home_id=$2', [body.roomId, h.id])), 404, 'Fant ikke rommet');
+        await sql('insert into integration_places(home_id,provider,device,room_id) values($1,$2,$3,$4) on conflict(home_id,provider,device) do update set room_id=$4', [...key, body.roomId]);
+      }
+      if (body.name !== undefined) { // tomt navn går tilbake til leverandørens
+        const name = String(body.name).trim().slice(0, 60) || null;
+        await sql('insert into integration_places(home_id,provider,device,name) values($1,$2,$3,$4) on conflict(home_id,provider,device) do update set name=$4', [...key, name]);
       }
       return { ok: true };
     }

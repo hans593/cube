@@ -63,6 +63,8 @@ test('temperaturene logges hvert kvarter og vises bare for eieren', async () => 
   assert.equal((await call('kari', 'POST', url + '/plejd', { device, roomId: room })).status, 200);
   assert.equal((await call('kari', 'GET', url)).body.items[0].devices[0].roomId, room);
   assert.equal((await call('kari', 'POST', url + '/plejd', { device, roomId: 999 })).status, 404);
+  await call('kari', 'POST', url + '/plejd', { device, name: 'Plejd bad' });
   await call('kari', 'DELETE', '/api/rooms/' + room);
+  assert.equal((await call('kari', 'GET', url)).body.items[0].devices[0].name, 'Plejd bad');
   assert.equal((await call('kari', 'GET', url)).body.items[0].devices[0].roomId, null);
 });

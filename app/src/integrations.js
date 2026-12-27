@@ -42,7 +42,8 @@ function History({ rows }) {
 export function Device({ url, provider, d, onDone, rooms }) {
   const [value, setValue] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [rows, setRows] = useState(null), [picking, setPicking] = useState(false);
-  const place = async roomId => { try { await api('POST', url + '/' + provider, { device: d.id, roomId }); setPicking(false); await onDone(); } catch (e) { setError(e.message); } };
+  const save = async change => { try { await api('POST', url + '/' + provider, { device: d.id, ...change }); setPicking(false); await onDone(); } catch (e) { setError(e.message); } };
+  const [name, setName] = useState(d.name);
   const history = async () => {
     if (rows) return setRows(null);
     try { setRows((await api('GET', `${url}/${provider}/history`)).rows.filter(r => r.device === d.id)); } catch (e) { setError(e.message); }
@@ -68,7 +69,8 @@ export function Device({ url, provider, d, onDone, rooms }) {
       {provider === 'plejd' && <Button label={rows ? 'Skjul historikk' : 'Vis historikk'} a11y={'Historikk for ' + d.name} onPress={history} />}
       {!!rows && <History rows={rows} />}
       {rooms?.length > 0 && <Button label={(rooms.find(r => r.id === d.roomId)?.name || 'Velg rom') + (picking ? '  ▴' : '  ▾')} a11y={'Rom for ' + d.name} onPress={() => setPicking(!picking)} />}
-      {picking && <Row style={{ flexWrap: 'wrap' }}>{[{ id: null, name: 'Uten rom' }, ...rooms].map(r => <Button key={String(r.id)} label={r.name} on={(d.roomId ?? null) === r.id} onPress={() => place(r.id)} />)}</Row>}
+      {picking && <Row style={{ flexWrap: 'wrap' }}>{[{ id: null, name: 'Uten rom' }, ...rooms].map(r => <Button key={String(r.id)} label={r.name} on={(d.roomId ?? null) === r.id} onPress={() => save({ roomId: r.id })} />)}</Row>}
+      {picking && <Row><View style={{ flex: 1 }}><Input value={name} onChangeText={setName} accessibilityLabel={'Navn på ' + d.name} /></View><Button label="Lagre navn" onPress={() => save({ name })} /></Row>}
       {!!error && <T style={{ color: C.bad }}>{error}</T>}
     </View>
   );
