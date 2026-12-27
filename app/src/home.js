@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { C, KINDS, MAX, MIN } from './theme';
 import { Icon, Scene } from './art';
 import { Controls, Plan } from './screens';
+import { IntegrationSummary } from './integrations';
 import { Add, Button, Card, Confirm, Input, Row, T, Title } from './ui';
 
 const enc = encodeURIComponent;
@@ -133,6 +134,7 @@ export function Overview({ home, demo, run, suggestions = [], choose, open, addH
           <Title>Andre enheter</Title>
           <View style={s.panel}>{others.map((d, i) => <Line key={keyOf(d)} d={d} title={d.name} icon={d.kind === 'repeater' ? 'Wifi' : 'Box'} hub={hubOf(d)} border={i > 0} open={() => open(d)} />)}</View>
         </>}
+        {home?.mine && <IntegrationSummary key={home.id} home={home} />}
       </View>
     </View>
   );

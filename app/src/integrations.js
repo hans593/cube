@@ -1,5 +1,6 @@
 // Andre integrasjoner: valgfritt, og hver bruker kobler til sin egen konto. Bare visning.
 import React, { useCallback, useEffect, useState } from 'react';
+import { View } from 'react-native';
 import { api } from './api';
 import { C } from './theme';
 import { Button, Card, Confirm, Input, Row, T, Title } from './ui';
@@ -10,6 +11,29 @@ const LIST = {
   tibber: { name: 'Tibber (strøm)', fields: [['token', 'Tilgangstoken', true]], help: 'Tokenet lager du på developer.tibber.com.' },
   gardena: { name: 'Gardena (hage)', fields: [['clientId', 'Application key'], ['clientSecret', 'Application secret', true]], help: 'Nøklene lager du på developer.husqvarnagroup.cloud. Koble appen til Authentication API og GARDENA smart system API.' },
 };
+
+// Det samme på forsiden, bare for hjem som har koblet til noe. Feil her skal ikke forstyrre varmen.
+export function IntegrationSummary({ home }) {
+  const [items, setItems] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    const load = () => api('GET', '/api/integrations/' + home.id).then(r => alive && setItems(r.items || [])).catch(() => {});
+    load(); const t = setInterval(load, 60000);
+    return () => { alive = false; clearInterval(t); };
+  }, [home.id]);
+  return items.map(i => (
+    <View key={i.provider}>
+      <Title>{LIST[i.provider]?.name || i.provider}</Title>
+      <Card>
+        {!!i.error && <T mut>{i.error}</T>}
+        {!i.error && !i.devices.length && <T mut>Fant ingen enheter på kontoen.</T>}
+        {i.devices.map(d => (
+          <Row key={d.id} style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}><T>{d.name}</T><T mut>{d.text}</T></Row>
+        ))}
+      </Card>
+    </View>
+  ));
+}
 
 export function Integrations({ home }) {
   const url = '/api/integrations/' + home.id;
