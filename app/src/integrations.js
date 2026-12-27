@@ -39,9 +39,10 @@ function History({ rows }) {
 }
 
 // Én enhet. Termostater som kan stilles får − og +, og må bekreftes før noe sendes.
-function Device({ url, provider, d, onDone }) {
+export function Device({ url, provider, d, onDone, rooms }) {
   const [value, setValue] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
-  const [rows, setRows] = useState(null);
+  const [rows, setRows] = useState(null), [picking, setPicking] = useState(false);
+  const place = async roomId => { try { await api('POST', url + '/' + provider, { device: d.id, roomId }); setPicking(false); await onDone(); } catch (e) { setError(e.message); } };
   const history = async () => {
     if (rows) return setRows(null);
     try { setRows((await api('GET', `${url}/${provider}/history`)).rows.filter(r => r.device === d.id)); } catch (e) { setError(e.message); }
@@ -66,26 +67,38 @@ function Device({ url, provider, d, onDone }) {
       {d.actions?.map(a => <Confirm key={a.value} label={busy ? 'Sender …' : a.label} question={`${a.label} på ${d.name}?`} onYes={() => send(a.value)} />)}
       {provider === 'plejd' && <Button label={rows ? 'Skjul historikk' : 'Vis historikk'} a11y={'Historikk for ' + d.name} onPress={history} />}
       {!!rows && <History rows={rows} />}
+      {rooms?.length > 0 && <Button label={(rooms.find(r => r.id === d.roomId)?.name || 'Velg rom') + (picking ? '  ▴' : '  ▾')} a11y={'Rom for ' + d.name} onPress={() => setPicking(!picking)} />}
+      {picking && <Row style={{ flexWrap: 'wrap' }}>{[{ id: null, name: 'Uten rom' }, ...rooms].map(r => <Button key={String(r.id)} label={r.name} on={(d.roomId ?? null) === r.id} onPress={() => place(r.id)} />)}</Row>}
       {!!error && <T style={{ color: C.bad }}>{error}</T>}
     </View>
   );
 }
 
-// Det samme på forsiden, bare for hjem som har koblet til noe. Feil her skal ikke forstyrre varmen.
-export function IntegrationSummary({ home }) {
-  const [items, setItems] = useState([]);
-  const load = useCallback(() => api('GET', '/api/integrations/' + home.id).then(r => setItems(r.items || [])).catch(() => {}), [home.id]);
+// Hjem-siden henter det samme, bare for egne hjem med tilkobling. Feil her skal ikke forstyrre varmen.
+export function useIntegrations(home) {
+  const id = home?.mine ? home.id : null;
+  const [data, setData] = useState({ id: null, items: [] });
+  const load = useCallback(() => (id === null ? Promise.resolve() : api('GET', '/api/integrations/' + id).then(r => setData({ id, items: r.items || [] })).catch(() => {})), [id]);
   useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
-  return items.map(i => (
-    <View key={i.provider}>
-      <Title>{LIST[i.provider]?.name || i.provider}</Title>
-      <Card>
-        {!!i.error && <T mut>{i.error}</T>}
-        {!i.error && !i.devices.length && <T mut>Fant ingen enheter på kontoen.</T>}
-        {i.devices.map(d => <Device key={d.id} url={'/api/integrations/' + home.id} provider={i.provider} d={d} onDone={load} />)}
-      </Card>
-    </View>
-  ));
+  return [data.id === id ? data.items : [], load];
+}
+
+// Enhetene som ikke er lagt i et rom. De med rom vises sammen med rommene.
+export function IntegrationSummary({ home, items, load }) {
+  return items.map(i => {
+    const devices = i.devices.filter(d => !home.rooms.some(r => r.id === d.roomId));
+    if (!devices.length && !i.error && i.devices.length) return null;
+    return (
+      <View key={i.provider}>
+        <Title>{LIST[i.provider]?.name || i.provider}</Title>
+        <Card>
+          {!!i.error && <T mut>{i.error}</T>}
+          {!i.error && !i.devices.length && <T mut>Fant ingen enheter på kontoen.</T>}
+          {devices.map(d => <Device key={d.id} url={'/api/integrations/' + home.id} provider={i.provider} d={d} onDone={load} rooms={home.rooms} />)}
+        </Card>
+      </View>
+    );
+  });
 }
 
 export function Integrations({ home }) {
@@ -117,7 +130,7 @@ export function Integrations({ home }) {
           <Title>{LIST[i.provider]?.name || i.provider}</Title>
           {!!i.error && <T style={{ color: C.bad }}>{i.error}</T>}
           {!i.error && !i.devices.length && <T mut>Fant ingen enheter på kontoen.</T>}
-          {i.devices.map(d => <Device key={d.id} url={url} provider={i.provider} d={d} onDone={load} />)}
+          {i.devices.map(d => <Device key={d.id} url={url} provider={i.provider} d={d} onDone={load} rooms={home.rooms} />)}
           <Confirm label="Koble fra" question="Fjerne tilkoblingen?" onYes={() => remove(i.provider)} />
         </Card>
       ))}

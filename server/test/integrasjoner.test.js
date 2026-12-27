@@ -40,7 +40,7 @@ test('integrasjoner: bare eieren, kryptert lagring og kun lesing', async () => {
   const stored = (await sql('select secret from integrations'))[0].secret;
   assert(!Buffer.from(stored, 'base64').toString().includes('riktig'));
   const got = await call('kari', 'GET', url);
-  assert.deepEqual(got.body.items, [{ provider: 'zaptec', error: null, devices: [{ id: 'c1', name: 'Garasje', text: 'Lader · 7,2 kW · 4,5 kWh', actions: [{ value: 'pause', label: 'Pause lading' }] }] }]);
+  assert.deepEqual(got.body.items, [{ provider: 'zaptec', error: null, devices: [{ id: 'c1', name: 'Garasje', text: 'Lader · 7,2 kW · 4,5 kWh', actions: [{ value: 'pause', label: 'Pause lading' }], roomId: null }] }]);
   assert(!JSON.stringify(got.body).includes('riktig'));
   assert(!JSON.stringify((await sql('select * from audit'))).includes('riktig'));
 

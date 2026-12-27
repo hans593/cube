@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { C, KINDS, MAX, MIN } from './theme';
 import { Icon, Scene } from './art';
 import { Controls, Plan } from './screens';
-import { IntegrationSummary } from './integrations';
+import { Device as Linked, IntegrationSummary, useIntegrations } from './integrations';
 import { Add, Button, Card, Confirm, Input, Row, T, Title } from './ui';
 
 const enc = encodeURIComponent;
@@ -95,14 +95,41 @@ function Line({ d, title, sub, icon, hub, open, border }) {
   );
 }
 
+// En enhet fra en integrasjon som er lagt i et rom. Trykk for å stille, se historikk eller flytte.
+function LinkedLine({ room, d, provider, home, load, border }) {
+  const [open, setOpen] = useState(false);
+  const value = d.log?.room ?? d.log?.floor;
+  return (
+    <View style={border && s.border}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${room.name}, ${d.name}, ${d.text}`} accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={s.item}>
+        <View style={s.tile}><Icon name={roomIcon(room.name)} /></View>
+        <View style={{ flex: 1 }}>
+          <Text style={s.bold}>{room.name}</Text>
+          <Text style={s.small}>{d.name}</Text>
+          {value === undefined || value === null ? <Text style={s.small}>{d.text}</Text> : d.log.floor != null && <Text style={s.small}>Gulv {short(d.log.floor)}</Text>}
+        </View>
+        {value != null && <View style={{ alignItems: 'flex-end' }}>
+          <Text style={s.number}>{temp(value)}</Text>
+          {d.log.setpoint != null && <Text style={s.small}>Ønsket {short(d.log.setpoint)}</Text>}
+        </View>}
+        <Icon name={open ? 'ChevronDown' : 'ChevronRight'} size={17} />
+      </Pressable>
+      {open && <View style={{ paddingHorizontal: 12, paddingBottom: 14, gap: 8 }}><Linked url={'/api/integrations/' + home.id} provider={provider} d={d} onDone={load} rooms={home.rooms} /></View>}
+    </View>
+  );
+}
+
 export function Overview({ home, demo, run, suggestions = [], choose, open, addHub }) {
   const hubOf = d => home.hubs.find(h => h.id === d.hubId);
+  const [items, load] = useIntegrations(home);
+  const linked = items.flatMap(i => i.devices.map(d => ({ d, provider: i.provider })));
   // Én rad per varmeenhet. Står det flere i samme rom, vises alle med hvert sitt navn.
   const rooms = home ? [...home.rooms, { id: null, name: 'Uten rom' }] : [];
   const lines = rooms.flatMap(r => {
     const list = home.devices.filter(d => d.roomId === r.id && isClimate(d));
-    if (!list.length && r.id !== null) return [{ empty: r }];
-    return list.map(d => ({ d, title: r.id === null ? d.name : r.name, sub: r.id !== null && (list.length > 1 || (d.name !== d.model && d.name !== d.ieee)) ? d.name : null, icon: roomIcon(r.id === null ? d.name : r.name) }));
+    const extra = r.id === null ? [] : linked.filter(x => x.d.roomId === r.id).map(x => ({ linked: x, room: r }));
+    if (!list.length && !extra.length && r.id !== null) return [{ empty: r }];
+    return [...list.map(d => ({ d, title: r.id === null ? d.name : r.name, sub: r.id !== null && (list.length > 1 || (d.name !== d.model && d.name !== d.ieee)) ? d.name : null, icon: roomIcon(r.id === null ? d.name : r.name) })), ...extra];
   });
   const others = home ? home.devices.filter(d => !isClimate(d)) : [];
   return (
@@ -124,7 +151,9 @@ export function Overview({ home, demo, run, suggestions = [], choose, open, addH
         {!!lines.length && <Title>Rom</Title>}
         {!!lines.length && (
           <View style={s.panel}>
-            {lines.map((x, i) => x.empty
+            {lines.map((x, i) => x.linked
+              ? <LinkedLine key={x.linked.provider + x.linked.d.id} {...x.linked} room={x.room} home={home} load={load} border={i > 0} />
+              : x.empty
               ? <View key={'r' + x.empty.id} style={[s.item, i > 0 && s.border]}><View style={s.tile}><Icon name={roomIcon(x.empty.name)} /></View><View style={{ flex: 1 }}><Text style={s.bold}>{x.empty.name}</Text><Text style={s.small}>Ingen termostat i rommet</Text></View></View>
               : <Line key={keyOf(x.d)} {...x} hub={hubOf(x.d)} border={i > 0} open={() => open(x.d)} />)}
           </View>
@@ -134,7 +163,7 @@ export function Overview({ home, demo, run, suggestions = [], choose, open, addH
           <Title>Andre enheter</Title>
           <View style={s.panel}>{others.map((d, i) => <Line key={keyOf(d)} d={d} title={d.name} icon={d.kind === 'repeater' ? 'Wifi' : 'Box'} hub={hubOf(d)} border={i > 0} open={() => open(d)} />)}</View>
         </>}
-        {home?.mine && <IntegrationSummary key={home.id} home={home} />}
+        {home?.mine && <IntegrationSummary key={home.id} home={home} items={items} load={load} />}
       </View>
     </View>
   );

@@ -55,3 +55,6 @@ create table if not exists integration_readings (
   home_id int not null references homes(id) on delete cascade, provider text not null, device text not null,
   at timestamptz not null default now(), floor real, room real, setpoint real, outdoor real);
 create index if not exists integration_readings_i on integration_readings (home_id, provider, device, at);
+create table if not exists integration_places (
+  home_id int not null references homes(id) on delete cascade, provider text not null, device text not null,
+  room_id int not null references rooms(id) on delete cascade, primary key (home_id, provider, device));
