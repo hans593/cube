@@ -91,6 +91,9 @@ Description=Zigbee2MQTT
 After=network.target mosquitto.service
 [Service]
 WorkingDirectory=/opt/zigbee2mqtt
+# Restarter radiobrikken først, ellers kan den henge etter et avbrudd
+ExecStartPre=-/usr/bin/gpioset -t 500ms,0 "EFR32MG12 nRESET [GPIO1_A0]=0"
+ExecStartPre=/bin/sleep 2
 ExecStart=/usr/bin/node index.js
 Environment=NODE_ENV=production
 Restart=always
