@@ -106,6 +106,10 @@ test('hele løpet fra knappetrykk til settpunkt', async t => {
   assert.equal((await call('kari', 'DELETE', '/api/hubs/' + hubId)).status, 200);
   assert.equal((await sql('select count(*)::int n from readings'))[0].n, 0);
   assert.deepEqual((await agent.sync()).commands, []);
+  // Hjem med hub kan ikke slettes; tomt hjem kan bare slettes av eieren.
+  const extra = (await call('kari', 'POST', '/api/homes', { name: 'Ekstra' })).body.id;
+  assert.equal((await call('ola', 'DELETE', '/api/homes/' + extra)).status, 404);
+  assert.equal((await call('kari', 'DELETE', '/api/homes/' + extra)).status, 200);
   // En annen hub kan ikke overta ID-en.
   const r = await app(new Request('https://x/hub/register', { method: 'POST', headers: { 'x-hub-id': hubId, authorization: 'Bearer ' + 'z'.repeat(40) }, body: '{}' }));
   assert.equal(r.status, 409);

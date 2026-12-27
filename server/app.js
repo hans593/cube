@@ -68,6 +68,13 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
       }
       return { ok: true };
     }
+    if (a === 'homes' && method === 'DELETE') {
+      const h = await home(user, b);
+      need(h.owner === user.id, 403, 'Bare eieren kan slette hjemmet');
+      need(!(await one('select 1 as x from hubs where home_id=$1', [h.id])), 409, 'Fjern huben fra hjemmet først');
+      await sql('delete from homes where id=$1', [h.id]);
+      await audit(user.id, 'hjem-slettet', null, { home: h.id }); return { ok: true };
+    }
     if (a === 'rooms' && method === 'POST') { const h = await home(user, body.homeId); return one('insert into rooms(home_id,name) values($1,$2) returning id', [h.id, text(body.name)]); }
     if (a === 'rooms' && method === 'DELETE') {
       const r = await one('select * from rooms where id=$1', [Number(b) || 0]); need(r, 404, 'Fant ikke rommet');

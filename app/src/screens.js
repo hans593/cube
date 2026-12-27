@@ -335,6 +335,12 @@ export function Settings({ home, run, isDemo, onSignOut }) {
         </Card>
       )}
       {home && <Place key={home.id} home={home} run={run} />}
+      {home && (
+        <Card key={'slett' + home.id}>
+          <T>Slett {home.name}</T>
+          {home.hubs.length ? <T mut>Fjern huben nedenfor først.</T> : <Confirm label="Slett hjemmet" question={`Slette ${home.name} med rommene?`} onYes={() => run('DELETE', '/api/homes/' + home.id)} />}
+        </Card>
+      )}
       {home?.hubs.map(h => <Card key={h.id}><T>{h.id}</T><T mut>Versjon {h.version || '–'}</T><Confirm label="Fjern huben" question="Fjerne hub og måledata?" onYes={() => run('DELETE', '/api/hubs/' + enc(h.id))} /></Card>)}
       {!isDemo && <Button label="Logg ut" onPress={onSignOut} />}
     </View>
