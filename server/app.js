@@ -87,7 +87,7 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
         const p = PROVIDERS[row.provider]; if (!p) continue;
         let hit = cache.get(row.secret);
         if (!hit || now() - hit.at > p.ttl) {
-          try { hit = { at: now(), devices: await p.read(await vault.open(`${h.id}/${row.provider}`, row.secret), fetchFn, { connect, admin: user.admin }) }; }
+          try { hit = { at: now(), devices: await p.read(await vault.open(`${h.id}/${row.provider}`, row.secret), fetchFn, { connect }) }; }
           catch (e) { hit = { at: now(), devices: [], error: e.show ? e.message : 'Fikk ikke hentet data' }; }
           cache.set(row.secret, hit);
         }
@@ -121,7 +121,7 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
       const p = Object.hasOwn(PROVIDERS, provider) && PROVIDERS[provider];
       const row = p?.control && await one('select secret from integrations where home_id=$1 and provider=$2', [h.id, provider]);
       need(row, 404, 'Kan ikke styres');
-      try { await p.control(await vault.open(`${h.id}/${provider}`, row.secret), fetchFn, { connect, admin: user.admin }, String(body.device || ''), body.value); }
+      try { await p.control(await vault.open(`${h.id}/${provider}`, row.secret), fetchFn, { connect }, String(body.device || ''), body.value); }
       catch (e) { need(false, 400, e.show ? e.message : 'Fikk ikke kontakt med leverandøren'); }
       finally { cache.delete(row.secret); }
       await audit(user.id, 'integrasjon-styrt', null, { home: h.id, provider, value: body.value });

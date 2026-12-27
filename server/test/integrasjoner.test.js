@@ -68,7 +68,7 @@ test('Zaptec: pause sendes bare når laderen lader', async () => {
   assert.deepEqual(sent, ['506']);
 });
 
-test('Zaptec: godkjenning bare for admin og bare når laderen venter', async () => {
+test('Zaptec: godkjenning bare når laderen venter', async () => {
   const sent = [], res = body => ({ ok: true, status: 200, json: async () => body });
   const fake = async url => {
     if (url.includes('authorizecharge')) { sent.push(url.split('/api/')[1]); return res({}); }
@@ -77,9 +77,9 @@ test('Zaptec: godkjenning bare for admin og bare når laderen venter', async () 
     return res({ access_token: 't' });
   };
   const login = { username: 'a', password: 'b' }, z = PROVIDERS.zaptec;
-  assert.equal((await z.read(login, fake, {}))[0].actions, undefined);
-  assert.equal((await z.read(login, fake, { admin: true }))[0].actions[0].value, 'authorize');
-  await assert.rejects(z.control(login, fake, {}, 'c1', 'authorize'), /venter ikke/);
-  await z.control(login, fake, { admin: true }, 'c1', 'authorize');
+  assert.equal((await z.read(login, fake))[0].actions[0].value, 'authorize');
+  const busy = async url => (url.includes('/state') ? res([{ StateId: 710, ValueAsString: '3' }]) : fake(url));
+  await assert.rejects(z.control(login, busy, {}, 'c1', 'authorize'), /venter ikke/);
+  await z.control(login, fake, {}, 'c1', 'authorize');
   assert.deepEqual(sent, ['chargers/c1/authorizecharge']);
 });
