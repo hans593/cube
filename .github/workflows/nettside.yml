@@ -1,0 +1,39 @@
+# Bygger appen og legger den ut på https://hans593.github.io/cube/
+name: Nettside
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', '.github/workflows/nettside.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  publiser:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+        working-directory: app
+      - run: npx expo export -p web
+        working-directory: app
+        env:
+          WEB_BASE: /cube
+          # Adresser, ikke hemmeligheter.
+          EXPO_PUBLIC_API_URL: https://br-blue-dew-bhmlhcfg-api.compute.c-10.eu-central-1.aws.neon.tech
+          EXPO_PUBLIC_AUTH_URL: https://ep-gentle-forest-bh9vq4uo.neonauth.c-10.eu-central-1.aws.neon.tech/neondb/auth
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: app/dist
+      - uses: actions/deploy-pages@v4
+        id: deploy
