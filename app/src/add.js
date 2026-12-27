@@ -110,7 +110,7 @@ function Pair({ type, hub, home, run, back }) {
   return (
     <View>
       <Head title={type.label} back={back} />
-      {found ? <Found device={found} home={home} run={run} done={back} /> : !state ? (
+      {found ? <Found key={found.ieee} device={found} home={home} run={run} done={back} /> : !state ? (
         <Card style={{ gap: 16 }}>
           <View style={{ alignItems: 'center' }}><View style={s.core}><Icon name={type.id} size={44} /></View></View>
           <Steps list={type.steps} />

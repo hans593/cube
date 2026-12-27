@@ -101,7 +101,7 @@ export function Overview({ home, demo, run, suggestions = [], choose, open, addH
   const lines = rooms.flatMap(r => {
     const list = home.devices.filter(d => d.roomId === r.id && isClimate(d));
     if (!list.length && r.id !== null) return [{ empty: r }];
-    return list.map(d => ({ d, title: r.id === null ? d.name : r.name, sub: r.id !== null && list.length > 1 ? d.name : null, icon: roomIcon(r.id === null ? d.name : r.name) }));
+    return list.map(d => ({ d, title: r.id === null ? d.name : r.name, sub: r.id !== null && (list.length > 1 || (d.name !== d.model && d.name !== d.ieee)) ? d.name : null, icon: roomIcon(r.id === null ? d.name : r.name) }));
   });
   const others = home ? home.devices.filter(d => !isClimate(d)) : [];
   return (
@@ -179,7 +179,7 @@ export function DevicePage({ d, home, run, back }) {
       <Card>
         <Row><View style={{ flex: 1 }}><Input value={name} onChangeText={setName} accessibilityLabel="Navn" /></View><Button label="Lagre navn" onPress={() => run('PATCH', devPath(d), { name })} /></Row>
         <T mut>Rom</T>
-        <Row style={{ flexWrap: 'wrap' }}>{[{ id: null, name: 'Uten rom' }, ...home.rooms].map(r => <Button key={String(r.id)} label={r.name} on={d.roomId === r.id} onPress={() => run('PATCH', devPath(d), { roomId: r.id })} />)}</Row>
+        <Row style={{ flexWrap: 'wrap' }}>{[{ id: null, name: 'Uten rom' }, ...home.rooms].map(r => <Button key={String(r.id)} label={r.name} on={d.roomId === r.id} onPress={() => run('PATCH', devPath(d), { roomId: r.id, ...(name.trim() && name.trim() !== d.name && { name: name.trim() }) })} />)}</Row>
         <T mut>Type (foreslått: {KINDS[d.autoKind]})</T>
         <Row style={{ flexWrap: 'wrap' }}>{Object.entries(KINDS).map(([k, l]) => <Button key={k} label={l} on={d.kind === k} onPress={() => run('PATCH', devPath(d), { kind: k })} />)}</Row>
         <Confirm label="Fjern enheten" question="Fjerne fra huben?" onYes={async () => { if ((await run('DELETE', devPath(d))) !== false) back(); }} />

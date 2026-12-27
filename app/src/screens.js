@@ -52,7 +52,7 @@ export function Device({ d, home, run }) {
         <View style={{ gap: 8 }}>
           <Row><View style={{ flex: 1 }}><Input value={name} onChangeText={setName} /></View><Button label="Lagre navn" onPress={() => run('PATCH', devPath(d), { name })} /></Row>
           <T mut>Rom</T>
-          <Row style={{ flexWrap: 'wrap' }}>{[{ id: null, name: 'Uten rom' }, ...home.rooms].map(r => <Button key={String(r.id)} label={r.name} on={d.roomId === r.id} onPress={() => run('PATCH', devPath(d), { roomId: r.id })} />)}</Row>
+          <Row style={{ flexWrap: 'wrap' }}>{[{ id: null, name: 'Uten rom' }, ...home.rooms].map(r => <Button key={String(r.id)} label={r.name} on={d.roomId === r.id} onPress={() => run('PATCH', devPath(d), { roomId: r.id, ...(name.trim() && name.trim() !== d.name && { name: name.trim() }) })} />)}</Row>
           <T mut>Type (foreslått: {KINDS[d.autoKind]})</T>
           <Row style={{ flexWrap: 'wrap' }}>{Object.entries(KINDS).map(([k, l]) => <Button key={k} label={l} on={d.kind === k} onPress={() => run('PATCH', devPath(d), { kind: k })} />)}</Row>
           {climate && <Plan d={d} run={run} />}
