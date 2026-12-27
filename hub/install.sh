@@ -39,6 +39,8 @@ frontend:
   enabled: true
   port: 8080
   host: 127.0.0.1
+device_options:
+  retain: true
 mqtt:
   base_topic: zigbee2mqtt
   server: mqtt://localhost
@@ -59,6 +61,12 @@ else
     const f="data/configuration.yaml", c=Y.load(fs.readFileSync(f,"utf8"));
     if (c.frontend && c.frontend.enabled !== false) { c.frontend={...(typeof c.frontend==="object"?c.frontend:{}),enabled:true,host:"127.0.0.1"}; fs.writeFileSync(f,Y.dump(c)); }
   ') || echo "ADVARSEL: klarte ikke å lukke Zigbee2MQTT-siden. Sett frontend: host: 127.0.0.1 selv."
+  # Siste verdier lagres i MQTT, så de er der også rett etter omstart.
+  (cd $z && node -e '
+    const fs=require("fs"), Y=require(require.resolve("js-yaml",{paths:[process.cwd()]}));
+    const f="data/configuration.yaml", c=Y.load(fs.readFileSync(f,"utf8"));
+    if (c.device_options?.retain !== true) { c.device_options={...c.device_options,retain:true}; fs.writeFileSync(f,Y.dump(c)); }
+  ') || echo "ADVARSEL: klarte ikke å slå på lagring av siste verdier."
 fi
 
 echo "== Mosquitto kun lokalt"
