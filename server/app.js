@@ -1,5 +1,6 @@
 // Cube-API. Huben kobler seg ut hit (ingen åpne porter hjemme). Appen bruker /api/*, huben bruker /hub/*.
 // createApp får database, innlogging og klokke utenfra, så alt kan testes uten Neon.
+import { checkHubs } from './varsel.js';
 import { checkValue, mqttCommand } from '../hub/controls.js';
 import { learnRate, leadMinutes, minutesOfDay, phase, validPlan } from './plan.js';
 export const MIN_SP = 5, MAX_SP = 30;
@@ -15,7 +16,7 @@ const RELEASE_URL = 'https://github.com/hans593/cube/releases/latest/download/ma
 const CLIMATE = ['termostat', 'viftekonvektor'];
 const KINDS = ['termostat', 'viftekonvektor', 'repeater', 'styringsenhet', 'annet'];
 
-export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor = fetchOutdoor, now = () => new Date(), review = null, fetchFn = fetch }) {
+export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor = fetchOutdoor, now = () => new Date(), review = null, fetchFn = fetch, mail = null, emailOf = async () => null }) {
   const one = async (q, p) => (await sql(q, p))[0];
   const audit = (actor, action, hub, detail = {}) => sql('insert into audit(actor,action,hub_id,detail) values($1,$2,$3,$4)', [actor, action, hub, JSON.stringify(detail)]);
   const at = (ms = 0) => new Date(now().getTime() + ms).toISOString();
@@ -100,7 +101,7 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
     }
     if (a === 'hubs' && method === 'DELETE') {
       const { hub } = await hubFor(user, b);
-      await sql('update hubs set home_id=null, claim_until=null, console=null, console_until=null where id=$1', [hub.id]);
+      await sql('update hubs set home_id=null, claim_until=null, console=null, console_until=null, offline_alerted=null where id=$1', [hub.id]);
       // Huben tømmer seg selv før den kan legges til på nytt (hubversjon 0.6.0 og nyere).
       if ((hub.features || []).includes('reset')) await sql('update hubs set reset=true where id=$1', [hub.id]);
       await sql('delete from devices where hub_id=$1', [hub.id]);
@@ -337,6 +338,11 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
       let body = {}; try { body = raw ? JSON.parse(raw) : {}; } catch { need(false, 400, 'Ugyldig JSON'); }
       need(body && typeof body === 'object', 400, 'Ugyldig JSON');
       if (path.startsWith('/hub/')) return reply(await hubApi(req, path, body));
+      if (path === '/cron/varsel' && req.method === 'POST') {
+        const [key] = await sql("select value from settings where key='cron'");
+        need(key && req.headers.get('x-cron-key') === key.value, 401, 'Ikke tillatt');
+        return reply({ sent: await checkHubs({ sql, send: mail, emailOf, now: now() }) });
+      }
       need(path.startsWith('/api/'), 404, 'Finnes ikke');
       const t = await verify((req.headers.get('authorization') || '').replace(/^Bearer\s*/, ''));
       need(t?.sub, 401, 'Logg inn på nytt');
