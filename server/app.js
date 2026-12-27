@@ -17,7 +17,7 @@ const RELEASE_URL = 'https://github.com/hans593/cube/releases/latest/download/ma
 const CLIMATE = ['termostat', 'viftekonvektor'];
 const KINDS = ['termostat', 'viftekonvektor', 'repeater', 'styringsenhet', 'annet'];
 
-export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor = fetchOutdoor, now = () => new Date(), review = null, fetchFn = fetch, vault = null, connect = null, mail = null, emailOf = async () => null }) {
+export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor = fetchOutdoor, now = () => new Date(), review = null, fetchFn = fetch, vault = null, connect = null, background = work => work, mail = null, emailOf = async () => null }) {
   const one = async (q, p) => (await sql(q, p))[0];
   const audit = (actor, action, hub, detail = {}) => sql('insert into audit(actor,action,hub_id,detail) values($1,$2,$3,$4)', [actor, action, hub, JSON.stringify(detail)]);
   const at = (ms = 0) => new Date(now().getTime() + ms).toISOString();
@@ -73,10 +73,14 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
   // Integrasjoner hører til hjemmet, og bare eieren ser dem (heller ikke admin).
   const failed = new Map(); // bruker -> tidspunkt for feilede innlogginger, så serveren ikke kan brukes til å gjette passord
   const cache = new Map();
-  async function integrations(user, method, homeId, provider, body) {
+  async function integrations(user, method, homeId, provider, body, extra) {
     const h = await home(user, homeId);
     need(h.owner === user.id, 403, 'Bare eieren kan bruke integrasjoner');
     need(vault, 503, 'Integrasjoner er ikke satt opp på serveren');
+    if (method === 'GET' && extra === 'history') {
+      const rows = await sql('select device,at,floor,room,setpoint from integration_readings where home_id=$1 and provider=$2 and at>$3 order by at', [h.id, String(provider), at(-48 * 3600000)]);
+      return { rows };
+    }
     if (method === 'GET') {
       const items = [];
       for (const row of await sql('select provider, secret from integrations where home_id=$1 order by provider', [h.id])) {
@@ -93,6 +97,7 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
     }
     if (method === 'DELETE') {
       await sql('delete from integrations where home_id=$1 and provider=$2', [h.id, String(provider)]);
+      await sql('delete from integration_readings where home_id=$1 and provider=$2', [h.id, String(provider)]);
       await audit(user.id, 'integrasjon-fjernet', null, { home: h.id, provider }); return { ok: true };
     }
     need(method === 'POST', 404, 'Finnes ikke');
@@ -125,10 +130,28 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
     return { ok: true, devices: devices.length };
   }
 
+  // Temperaturer fra integrasjoner lagres hvert kvarter, også når ingen har appen åpen.
+  async function logIntegrations() {
+    if (!vault) return 0;
+    let saved = 0;
+    const rows = await sql("select i.home_id, i.provider, i.secret, h.outdoor from integrations i join homes h on h.id=i.home_id where i.provider='plejd' and not exists (select 1 from integration_readings r where r.home_id=i.home_id and r.provider=i.provider and r.at>$1)", [at(-870000)]);
+    for (const row of rows) {
+      try {
+        const devices = await PROVIDERS[row.provider].read(await vault.open(`${row.home_id}/${row.provider}`, row.secret), fetchFn, { connect });
+        cache.set(row.secret, { at: now(), devices });
+        for (const d of devices.filter(x => x.log)) {
+          await sql('insert into integration_readings(home_id,provider,device,at,floor,room,setpoint,outdoor) values($1,$2,$3,$4,$5,$6,$7,$8)', [row.home_id, row.provider, d.id, at(), d.log.floor, d.log.room, d.log.setpoint, row.outdoor]);
+          saved++;
+        }
+      } catch (e) { console.log('Logg ' + row.provider + ' ' + row.home_id + ': ' + e.message); }
+    }
+    return saved;
+  }
+
   async function api(user, method, path, body) {
     const p = path.split('/').filter(Boolean).map(decodeURIComponent); // ['api', ...]
     const [, a, b, c, d] = p;
-    if (a === 'integrations') return integrations(user, method, b, c, body);
+    if (a === 'integrations') return integrations(user, method, b, c, body, d);
     if (a === 'me') return { id: user.id, email: user.email, admin: user.admin };
     if (a === 'homes' && method === 'GET') return { homes: await homesOf(user, false) };
     if (a === 'homes' && method === 'POST' && !b) {
@@ -425,7 +448,9 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
       if (path === '/cron/varsel' && req.method === 'POST') {
         const [key] = await sql("select value from settings where key='cron'");
         need(key && req.headers.get('x-cron-key') === key.value, 401, 'Ikke tillatt');
-        return reply({ sent: await checkHubs({ sql, send: mail, emailOf, now: now() }) });
+        const sent = await checkHubs({ sql, send: mail, emailOf, now: now() });
+        await background(logIntegrations()); // svaret venter ikke på leverandøren når serveren kan jobbe videre
+        return reply({ sent });
       }
       need(path.startsWith('/api/'), 404, 'Finnes ikke');
       const t = await verify((req.headers.get('authorization') || '').replace(/^Bearer\s*/, ''));

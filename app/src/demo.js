@@ -36,6 +36,7 @@ export async function demo(method, path, body = {}) {
   if (a === 'nearby') return { hubs: db.homes.some(h => h.hubs.some(x => x.id === 'CUBE-12AB-34CD')) ? [] : ['CUBE-12AB-34CD'] };
   if (a === 'integrations') {
     const h = home(b);
+    if (d === 'history') return { rows: [] };
     if (method === 'POST') h.integ = true;
     if (method === 'DELETE') h.integ = false;
     return method === 'GET' ? { items: h.integ ? [{ provider: 'zaptec', error: null, devices: [{ id: 'c1', name: 'Garasje', text: 'Lader · 7,2 kW · 4,5 kWh' }] }] : [] } : { ok: true };

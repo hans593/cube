@@ -51,3 +51,7 @@ alter table homes add column if not exists scene text;
 create table if not exists integrations (
   home_id int not null references homes(id) on delete cascade, provider text not null, secret text not null,
   created timestamptz not null default now(), primary key (home_id, provider));
+create table if not exists integration_readings (
+  home_id int not null references homes(id) on delete cascade, provider text not null, device text not null,
+  at timestamptz not null default now(), floor real, room real, setpoint real, outdoor real);
+create index if not exists integration_readings_i on integration_readings (home_id, provider, device, at);

@@ -1,6 +1,7 @@
 // Andre integrasjoner: valgfritt, og hver bruker kobler til sin egen konto. Bare Plejd kan styres.
 import React, { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import { api } from './api';
 import { C } from './theme';
 import { Button, Card, Confirm, Input, Row, T, Title } from './ui';
@@ -13,9 +14,38 @@ const LIST = {
   gardena: { name: 'Gardena (hage)', fields: [['clientId', 'Application key'], ['clientSecret', 'Application secret', true]], help: 'Nøklene lager du på developer.husqvarnagroup.cloud. Koble appen til Authentication API og GARDENA smart system API.' },
 };
 
+// Siste to døgn. Gulv er hel linje, rom er stiplet. Hull i målingene (over 45 min) tegnes ikke over.
+function History({ rows }) {
+  const values = rows.flatMap(r => [r.floor, r.room]).filter(v => v !== null);
+  const from = Date.parse(rows[0]?.at), to = Date.parse(rows[rows.length - 1]?.at);
+  if (values.length < 2 || !(to > from)) return <T mut>Ingen historikk ennå. Den lagres hvert kvarter.</T>;
+  const low = Math.floor(Math.min(...values) - 1), high = Math.ceil(Math.max(...values) + 1);
+  const line = key => rows.filter(r => r[key] !== null).map((r, i, list) => {
+    const t = Date.parse(r.at), gap = i === 0 || t - Date.parse(list[i - 1].at) > 2700000;
+    return `${gap ? 'M' : 'L'}${((t - from) / (to - from) * 300).toFixed(1)} ${((high - r[key]) / (high - low) * 100).toFixed(1)}`;
+  }).join(' ');
+  const clock = t => new Date(t).toLocaleString('nb-NO', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  return (
+    <View>
+      <T mut>{high} °C</T>
+      <Svg width="100%" height={120} viewBox="0 0 300 100" preserveAspectRatio="none" accessibilityLabel={`Temperatur mellom ${low} og ${high} grader`}>
+        <Path d={line('floor')} stroke={C.heat} strokeWidth="2" fill="none" />
+        <Path d={line('room')} stroke={C.blue} strokeWidth="2" strokeDasharray="5 4" fill="none" />
+      </Svg>
+      <Row style={{ justifyContent: 'space-between' }}><T mut>{low} °C · {clock(from)}</T><T mut>{clock(to)}</T></Row>
+      <Row style={{ flexWrap: 'wrap' }}><T style={{ color: C.heat }}>━ Gulv</T><T style={{ color: C.blue }}>┅ Rom</T></Row>
+    </View>
+  );
+}
+
 // Én enhet. Termostater som kan stilles får − og +, og må bekreftes før noe sendes.
 function Device({ url, provider, d, onDone }) {
   const [value, setValue] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const [rows, setRows] = useState(null);
+  const history = async () => {
+    if (rows) return setRows(null);
+    try { setRows((await api('GET', `${url}/${provider}/history`)).rows.filter(r => r.device === d.id)); } catch (e) { setError(e.message); }
+  };
   const shown = value ?? d.set?.value;
   const step = n => setValue(Math.min(d.set.max, Math.max(d.set.min, shown + n)));
   const send = async () => {
@@ -33,6 +63,8 @@ function Device({ url, provider, d, onDone }) {
         <Button label="+" a11y={'Øk ' + d.name} disabled={busy} onPress={() => step(1)} />
         {value !== null && value !== d.set.value && <Confirm label={busy ? 'Sender …' : 'Sett ' + value + ' °C'} question={`Stille ${d.name} til ${value} °C?`} onYes={send} />}
       </Row>}
+      {provider === 'plejd' && <Button label={rows ? 'Skjul historikk' : 'Vis historikk'} a11y={'Historikk for ' + d.name} onPress={history} />}
+      {!!rows && <History rows={rows} />}
       {!!error && <T style={{ color: C.bad }}>{error}</T>}
     </View>
   );

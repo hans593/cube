@@ -115,7 +115,7 @@ export async function read(fields, fetchFn, { connect, gap = 1000 } = {}) {
         const state = decodeState(link.seen.state?.[t.address]);
         const floor = link.seen.temps.get(`${t.address}/0`), room = link.seen.temps.get(`${t.address}/1`);
         const id = `${site.id}/${t.deviceId}/${t.output}`;
-        out.push({ id, name: found.length > 1 ? `${site.title}: ${t.name}` : t.name,
+        out.push({ id, ...((floor ?? room) !== undefined && { log: { floor: floor ?? null, room: room ?? null, setpoint: state && !t.pwm ? state.target : null } }), name: found.length > 1 ? `${site.title}: ${t.name}` : t.name,
           text: [floor !== undefined && `Gulv ${nf(floor)} °C`, room !== undefined && `Rom ${nf(room)} °C`,
             state && !t.pwm && `Satt til ${state.target} °C`, state && MODES[state.mode], t.pwm && 'Regulerer i prosent'].filter(Boolean).join(' · ') || 'Fikk ikke svar fra termostaten',
           ...(state && !t.pwm && state.mode !== 0 && { set: { value: state.target, min: t.min, max: t.max } }) });
