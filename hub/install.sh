@@ -15,6 +15,11 @@ if ! grep -q 'efr32mg12-power-on' $env; then
   reboot_needed=1
 fi
 
+# Z-Wave-brikken får bare strøm her. Den flashes aldri.
+if ! grep -q 'zgm130s-power-on' $env; then
+  sed -i 's/^overlays=.*/& zgm130s-power-on/' $env; reboot_needed=1
+fi
+
 echo "== Pakker"
 apt-get update -q
 apt-get install -y -q mosquitto curl git make g++ gcc gpiod openssl ca-certificates

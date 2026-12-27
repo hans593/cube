@@ -33,5 +33,7 @@ if python3 "$tool" detect --radio efr32mg12 --json | grep -q '"protocol": "ezsp"
 elif ! python3 "$tool" flash efr32mg12 "$radio/cube-ezsp-ncp.gbl" --yes; then
   echo "Flashing av Zigbee-radioen feilet. Prøver igjen ved neste oppstart."; exit 0
 fi
+zwave=${CUBE_ZWAVE:-/usr/local/bin/cube-zwave}
+[ ! -x "$zwave" ] || CUBE_NORESTART=1 "$zwave" || echo "Z-Wave ble ikke slått på. Kjør cube-zwave senere."
 mkdir -p "$(dirname "$done_file")" && touch "$done_file"
 echo "Første oppstart ferdig: $(grep hubId "$etc/agent.json")"

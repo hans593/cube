@@ -8,5 +8,5 @@ if [ ! -f $f ]; then
   printf '{"port":"/dev/ttyS1","securityKeys":{"S2_Unauthenticated":"%s","S2_Authenticated":"%s","S2_AccessControl":"%s","S0_Legacy":"%s"}}\n' "$(k)" "$(k)" "$(k)" "$(k)" > $f
 fi
 [ -e /dev/ttyS1 ] || { echo "Fant ikke /dev/ttyS1"; exit 1; }
-systemctl restart cube-agent
+[ -n "${CUBE_NORESTART:-}" ] || systemctl restart cube-agent
 echo "Z-Wave er slått på. Se loggen: journalctl -u cube-agent -f"
