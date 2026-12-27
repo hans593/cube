@@ -33,11 +33,11 @@ export function Confirm({ label, question, onYes }) {
   return <Row style={{ flexWrap: 'wrap' }}><T mut>{question}</T><Button label="Ja" danger onPress={() => { setAsk(false); onYes(); }} /><Button label="Avbryt" onPress={() => setAsk(false)} /></Row>;
 }
 export const s = StyleSheet.create({
-  card: { backgroundColor: C.card, borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 14, gap: 8, marginBottom: 10 },
-  h3: { color: C.mut, fontSize: 12, fontWeight: '600', letterSpacing: 0.8, textTransform: 'uppercase', marginTop: 14, marginBottom: 8 },
-  t: { color: C.fg, fontSize: 15 }, mut: { color: C.mut, fontSize: 13 },
+  card: { backgroundColor: C.card, borderRadius: 19, padding: 16, gap: 10, marginBottom: 12 },
+  h3: { color: C.fg, fontSize: 20, fontWeight: '700', letterSpacing: -0.4, marginTop: 10, marginBottom: 10 },
+  t: { color: C.fg, fontSize: 15 }, mut: { color: C.mut, fontSize: 14 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  btn: { backgroundColor: C.card, borderColor: C.line, borderWidth: 1, borderRadius: 11, paddingVertical: 9, paddingHorizontal: 14 },
-  btnOn: { borderColor: C.blue, backgroundColor: C.lime }, dim: { opacity: 0.5 },
-  input: { color: C.fg, backgroundColor: C.card, borderColor: C.line, borderWidth: 1, borderRadius: 11, padding: 10, fontSize: 15 },
+  btn: { backgroundColor: C.sage, borderRadius: 14, minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center', paddingVertical: 9, paddingHorizontal: 14 },
+  btnOn: { backgroundColor: C.lime }, dim: { opacity: 0.5 },
+  input: { color: C.fg, backgroundColor: C.card, borderColor: C.line, borderWidth: 1, borderRadius: 14, padding: 12, minHeight: 44, fontSize: 16 },
 });

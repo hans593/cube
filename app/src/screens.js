@@ -65,7 +65,7 @@ export function Device({ d, home, run }) {
 const shown = v => (v === undefined || v === null || v === '' ? '–' : typeof v === 'number' ? num(v) : typeof v === 'boolean' ? (v ? 'Ja' : 'Nei') : String(v));
 
 // Alt enheten selv tilbyr, slik det også vises i Zigbee2MQTT.
-function Controls({ d, run }) {
+export function Controls({ d, run }) {
   const values = d.state?.values || {}, list = d.controls || [];
   const known = new Set(list.map(c => c.p));
   const set = (c, value) => run('POST', devPath(d) + '/set', { property: c.p, value });
@@ -187,7 +187,7 @@ export function HubPanel({ hub, home, run, admin }) {
   );
 }
 
-function HubCard({ hub, home, run, admin }) {
+export function HubCard({ hub, home, run, admin }) {
   const [open, setOpen] = useState(false);
   return (
     <Card>
@@ -200,7 +200,7 @@ function HubCard({ hub, home, run, admin }) {
 }
 
 // Varm til ønsket tid: huben begynner tidligere når det er kaldt ute.
-function Plan({ d, run }) {
+export function Plan({ d, run }) {
   const p = d.plan?.on ? d.plan : { from: '07:00', to: '22:00', comfort: 22, eco: 19 };
   const [v, setV] = useState({ from: p.from, to: p.to, comfort: String(p.comfort), eco: String(p.eco) });
   const n = x => Number(x.replace(',', '.'));
@@ -212,31 +212,6 @@ function Plan({ d, run }) {
       <Row>{field('from', 'Varmt fra')}{field('to', 'til')}</Row>
       <Row>{field('comfort', 'Varmt °C')}{field('eco', 'Ellers °C')}</Row>
       <Row><Button label="Lagre tidsplan" on={d.plan?.on} onPress={() => save(true)} />{d.plan?.on && <Button label="Slå av" onPress={() => save(false)} />}</Row>
-    </View>
-  );
-}
-
-export function Rooms({ home, run, suggestions = [], admin }) {
-  if (!home) return null;
-  const groups = [...home.rooms, { id: null, name: 'Uten rom' }].map(r => ({ ...r, devices: home.devices.filter(d => d.roomId === r.id) }));
-  return (
-    <View>
-      {suggestions.filter(x => home.devices.some(d => d.hubId === x.hub_id && d.ieee === x.ieee)).map(x => (
-        <Card key={x.id}>
-          <T style={{ fontWeight: '600' }}>Forslag: {home.devices.find(d => d.hubId === x.hub_id && d.ieee === x.ieee).name} til {num(x.value)}°</T>
-          <T mut>{x.reason}</T>
-          <Row><Button label="Godkjenn" on onPress={() => run('POST', '/api/suggestions/' + x.id, { approve: true })} /><Button label="Avvis" onPress={() => run('POST', '/api/suggestions/' + x.id, { approve: false })} /></Row>
-        </Card>
-      ))}
-      {home.hubs.map(h => <HubCard key={h.id} hub={h} home={home} run={run} admin={admin} />)}
-      {!home.devices.length && <Card><T>Ingen enheter ennå.</T><T mut>Gå til «Legg til» for å koble til hub og termostater.</T></Card>}
-      {groups.filter(g => g.id !== null || g.devices.length).map(g => (
-        <View key={String(g.id)}>
-          <Title>{g.name}</Title>
-          {g.devices.map(d => <Device key={d.hubId + d.ieee} d={d} home={home} run={run} />)}
-          {!g.devices.length && <T mut>Ingen enheter i rommet.</T>}
-        </View>
-      ))}
     </View>
   );
 }

@@ -148,7 +148,7 @@ function Tuya({ hub, run, back }) {
         <T mut>Temperaturen deles på (prøv 2 eller 10 hvis den viser for høyt)</T>
         <Row>{[1, 2, 10].map(x => <Button key={x} label={String(x)} on={scale === x} onPress={() => setScale(x)} />)}</Row>
         <Big label="Legg til" onPress={add} />
-        {sent && <T mut>Sendt til huben. Enheten dukker opp under «Rom».</T>}
+        {sent && <T mut>Sendt til huben. Enheten dukker opp under «Hjem».</T>}
       </Card>
     </View>
   );

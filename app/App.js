@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform, Pressable, SafeAreaView, ScrollView, StatusBar, Text, View } from 'react-native';
 import { api, forgot, isDemo, isRecovery, restore, setPassword, signIn, signOut } from './src/api';
 import { C } from './src/theme';
-import { Add, Button, Card, Input, Logo, Row, T } from './src/ui';
+import { Button, Card, Input, Row, T } from './src/ui';
 import { AddScreen } from './src/add';
-import { Admin, Rooms, Settings } from './src/screens';
+import { Admin, HubCard, Settings } from './src/screens';
+import { Brand, DevicePage, Header, keyOf, Menu, Overview, Places, Week } from './src/home';
+import { Icon, Mountains } from './src/art';
 
 function Login({ done }) {
   const [email, setEmail] = useState(''), [pw, setPw] = useState(''), [err, setErr] = useState('');
@@ -47,25 +49,12 @@ function NewPassword({ done }) {
   );
 }
 
-// Alle hjemmene øverst, og ett trykk for å lage et nytt.
-function HomeBar({ homes, home, pick, add }) {
-  const [adding, setAdding] = useState(false);
-  return (
-    <View style={{ marginBottom: 10, gap: 8 }}>
-      <Row style={{ flexWrap: 'wrap' }}>
-        {homes.map(h => <Button key={h.id} label={h.name} on={h.id === home?.id} onPress={() => pick(h.id)} />)}
-        <Button label={adding ? 'Avbryt' : '+ Nytt hjem'} onPress={() => setAdding(!adding)} />
-      </Row>
-      {adding && <Add placeholder="Navn, f.eks. Hytta" onAdd={async name => { if (await add(name)) setAdding(false); else return false; }} />}
-    </View>
-  );
-}
-
 export default function App() {
   const [signedIn, setSignedIn] = useState(null);
   const [me, setMe] = useState(null), [homes, setHomes] = useState([]), [overview, setOverview] = useState(null);
   const [suggestions, setSuggestions] = useState([]);
-  const [homeId, setHomeId] = useState(null), [tab, setTab] = useState('rom'), [error, setError] = useState('');
+  const [homeId, setHomeId] = useState(null), [tab, setTab] = useState('hjem'), [error, setError] = useState('');
+  const [device, setDevice] = useState(null);
   const [newPw, setNewPw] = useState(isRecovery);
   useEffect(() => { if (!newPw) restore().then(setSignedIn); }, [newPw]);
 
@@ -87,7 +76,7 @@ export default function App() {
     load();
     const t = setInterval(() => {
       const hidden = Platform.OS === 'web' ? document.hidden : AppState.currentState !== 'active';
-      if (!hidden && Date.now() - loaded.current >= (waiting.current || tab === 'legg' ? 4500 : 14500)) load();
+      if (!hidden && Date.now() - loaded.current >= (waiting.current || tab === 'legg' || tab === 'enhet' ? 4500 : 14500)) load();
     }, 5000);
     return () => clearInterval(t);
   }, [signedIn, load, tab]);
@@ -104,31 +93,54 @@ export default function App() {
     try { setError(''); const r = await api('POST', '/api/homes', { name }); setHomeId(r.id); await load(); return true; }
     catch (e) { setError(e.message); return false; }
   };
-  const tabs = [['rom', 'Rom'], ['legg', 'Legg til'], ['innst', 'Innstillinger'], ...(me?.admin ? [['admin', 'Admin']] : [])];
+  const toHome = () => setTab('hjem'), toMore = () => setTab('mer');
+  const open = d => { setDevice(keyOf(d)); setTab('enhet'); };
+  const current = home?.devices.find(d => keyOf(d) === device);
+  // Enheten kan bli fjernet mens den er åpen: da vises Hjem.
+  const page = tab === 'enhet' && !current ? 'hjem' : tab;
+  const menu = [
+    ['House', 'Velg bolig', home?.name || 'Ingen ennå', () => setTab('boliger')],
+    ['Plus', 'Legg til', 'Termostat, hub, repeater og rom', () => setTab('legg')],
+    ['Box', 'Hub og tilkobling', home?.hubs.length ? home.hubs.map(h => (h.online ? 'På nett' : 'Frakoblet')).join(' · ') : 'Ingen hub', () => setTab('hub')],
+    ['Ellipsis', 'Innstillinger', 'Sted, tilgang for SmartHeat og konto', () => setTab('innst')],
+    ...(me?.admin ? [['Wifi', 'Administrasjon', 'Huber, versjoner og logg', () => setTab('admin')]] : []),
+  ];
+  const nav = [['hjem', 'House', 'Hjem', ['hjem', 'enhet', 'boliger']], ['uke', 'CalendarDays', 'Ukeplan', ['uke']], ['mer', 'Ellipsis', 'Mer', ['mer', 'legg', 'hub', 'innst', 'admin']]];
+  const signedOut = newPw || signedIn === false;
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: C.bg, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
       <StatusBar barStyle="dark-content" />
-      <View style={{ flex: 1, width: '100%', maxWidth: 640, alignSelf: 'center' }}>
-        <Row style={{ padding: 14, justifyContent: 'space-between' }}>
-          <Row style={{ gap: 10 }}><Logo /><Text style={{ color: C.mut, fontSize: 18, fontWeight: '600' }}>Cube</Text></Row>
-          <T mut>{isDemo ? 'Demo · ingenting lagres' : home?.outdoor != null ? `Ute ${Math.round(home.outdoor)}°` : ''}</T>
-        </Row>
-        <ScrollView contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 30 }} keyboardShouldPersistTaps="handled">
-          {!!error && <Card style={{ borderColor: C.bad }}><T style={{ color: C.bad }}>{error}</T><Button label="Lukk" onPress={() => setError('')} /></Card>}
-          {newPw && <NewPassword done={() => setNewPw(false)} />}
-          {!newPw && signedIn === false && <Login done={() => setSignedIn(true)} />}
-          {signedIn && <>
-            {tab !== 'admin' && me && <HomeBar homes={homes} home={home} pick={setHomeId} add={addHome} />}
-            {me && !homes.length && tab !== 'admin' && <Card><T>Lag et hjem først med «+ Nytt hjem».</T></Card>}
-            {tab === 'rom' && <Rooms home={home} run={run} suggestions={suggestions} admin={me?.admin} />}
-            {tab === 'legg' && <AddScreen home={home} run={run} />}
-            {tab === 'innst' && <Settings home={home} run={run} isDemo={isDemo} onSignOut={async () => { await signOut(); setSignedIn(false); setHomes([]); setMe(null); }} />}
-            {tab === 'admin' && me?.admin && <Admin data={overview} run={run} onKey={() => api('POST', '/api/admin/enroll-key').catch(e => (setError(e.message), null))} />}
+      <View style={{ flex: 1, width: '100%', maxWidth: 520, alignSelf: 'center' }}>
+        <ScrollView key={signedOut ? 'ute' : page} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 30 }} keyboardShouldPersistTaps="handled">
+          {!!error && <View style={{ padding: 15, paddingBottom: 0 }}><Card><T style={{ color: C.bad }}>{error}</T><Button label="Lukk" onPress={() => setError('')} /></Card></View>}
+          {signedOut && <>
+            <View style={{ minHeight: 228, padding: 18 }}><Mountains /><Brand /></View>
+            <View style={{ padding: 15 }}>{newPw ? <NewPassword done={() => setNewPw(false)} /> : <Login done={() => setSignedIn(true)} />}</View>
           </>}
+          {!signedOut && signedIn && !me && <T mut style={{ padding: 20 }}>Henter …</T>}
+          {!signedOut && signedIn && me && page === 'hjem' && <Overview home={home} demo={isDemo} run={run} suggestions={suggestions} choose={() => setTab('boliger')} open={open} addHub={() => setTab('legg')} />}
+          {!signedOut && signedIn && me && page !== 'hjem' && <View style={{ padding: 15 }}>
+            {page === 'enhet' && <DevicePage key={device} d={current} home={home} run={run} back={toHome} />}
+            {page === 'boliger' && <Places homes={homes} home={home} back={toHome} pick={id => { setHomeId(id); toHome(); }} add={async name => { if (await addHome(name)) toHome(); else return false; }} />}
+            {page === 'uke' && <Week key={home?.id} home={home} run={run} />}
+            {page === 'mer' && <Menu items={menu} />}
+            {page === 'legg' && <><Header title="Legg til" icon="Plus" back={toMore} />{home ? <AddScreen home={home} run={run} /> : <Card><T>Lag et hjem først.</T></Card>}</>}
+            {page === 'hub' && <><Header title="Hub og tilkobling" icon="Box" back={toMore} />
+              {home?.hubs.map(h => <HubCard key={h.id} hub={h} home={home} run={run} admin={me.admin} />)}
+              {!home?.hubs.length && <Card><T>Ingen hub ennå.</T><Button label="Legg til hub" on onPress={() => setTab('legg')} /></Card>}</>}
+            {page === 'innst' && <><Header title="Innstillinger" back={toMore} /><Settings home={home} run={run} isDemo={isDemo} onSignOut={async () => { await signOut(); setSignedIn(false); setHomes([]); setMe(null); setTab('hjem'); }} /></>}
+            {page === 'admin' && me.admin && <><Header title="Administrasjon" back={toMore} /><Admin data={overview} run={run} onKey={() => api('POST', '/api/admin/enroll-key').catch(e => (setError(e.message), null))} /></>}
+          </View>}
         </ScrollView>
-        {signedIn && <Row style={{ justifyContent: 'space-around', margin: 10, padding: 6, borderRadius: 24, borderWidth: 1, borderColor: C.line, backgroundColor: C.card }}>
-          {tabs.map(([k, l]) => <Pressable key={k} accessibilityRole="tab" onPress={() => setTab(k)} style={{ paddingVertical: 10, paddingHorizontal: 12, borderRadius: 18, backgroundColor: tab === k ? C.lime : 'transparent' }}><Text style={{ color: tab === k ? C.fg : C.mut, fontSize: 13, fontWeight: '600' }}>{l}</Text></Pressable>)}
-        </Row>}
+        {!signedOut && signedIn && <View style={{ flexDirection: 'row', backgroundColor: C.card, padding: 8, borderTopWidth: 1, borderTopColor: C.line }}>
+          {nav.map(([k, icon, label, pages]) => {
+            const on = pages.includes(page);
+            return <Pressable key={k} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: on }} onPress={() => setTab(k)} style={{ flex: 1, alignItems: 'center', gap: 3, minHeight: 44 }}>
+              <View style={{ paddingHorizontal: 18, paddingVertical: 4, borderRadius: 20, backgroundColor: on ? C.lime : 'transparent' }}><Icon name={icon} /></View>
+              <Text style={{ color: C.fg, fontSize: 14, fontWeight: on ? '700' : '400' }}>{label}</Text>
+            </Pressable>;
+          })}
+        </View>}
       </View>
     </SafeAreaView>
   );
