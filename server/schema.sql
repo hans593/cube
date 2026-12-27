@@ -48,3 +48,6 @@ alter table hubs add column if not exists claim_ip text;
 alter table hubs add column if not exists reset boolean not null default false;
 alter table hubs add column if not exists offline_alerted timestamptz;
 alter table homes add column if not exists scene text;
+create table if not exists integrations (
+  home_id int not null references homes(id) on delete cascade, provider text not null, secret text not null,
+  created timestamptz not null default now(), primary key (home_id, provider));

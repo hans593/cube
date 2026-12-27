@@ -4,6 +4,7 @@ import { api, forgot, isDemo, isRecovery, restore, setPassword, signIn, signOut 
 import { C } from './src/theme';
 import { Button, Card, Input, Row, T } from './src/ui';
 import { AddScreen } from './src/add';
+import { Integrations } from './src/integrations';
 import { Admin, HubCard, Settings } from './src/screens';
 import { Brand, DevicePage, Header, keyOf, Menu, Overview, Places, Week } from './src/home';
 import { Icon, Mountains } from './src/art';
@@ -102,10 +103,11 @@ export default function App() {
     ['House', 'Velg bolig', home?.name || 'Ingen ennå', () => setTab('boliger')],
     ['Plus', 'Legg til', 'Termostat, hub, repeater og rom', () => setTab('legg')],
     ['Box', 'Hub og tilkobling', home?.hubs.length ? home.hubs.map(h => (h.online ? 'På nett' : 'Frakoblet')).join(' · ') : 'Ingen hub', () => setTab('hub')],
+    ...(home?.mine ? [['Plus', 'Andre integrasjoner', 'Valgfritt: koble til f.eks. elbillader', () => setTab('integ')]] : []),
     ['Ellipsis', 'Innstillinger', 'Sted, tilgang for SmartHeat og konto', () => setTab('innst')],
     ...(me?.admin ? [['Wifi', 'Administrasjon', 'Huber, versjoner og logg', () => setTab('admin')]] : []),
   ];
-  const nav = [['hjem', 'House', 'Hjem', ['hjem', 'enhet', 'boliger']], ['uke', 'CalendarDays', 'Ukeplan', ['uke']], ['mer', 'Ellipsis', 'Mer', ['mer', 'legg', 'hub', 'innst', 'admin']]];
+  const nav = [['hjem', 'House', 'Hjem', ['hjem', 'enhet', 'boliger']], ['uke', 'CalendarDays', 'Ukeplan', ['uke']], ['mer', 'Ellipsis', 'Mer', ['mer', 'legg', 'hub', 'integ', 'innst', 'admin']]];
   const signedOut = newPw || signedIn === false;
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: C.bg, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
@@ -128,6 +130,7 @@ export default function App() {
             {page === 'hub' && <><Header title="Hub og tilkobling" icon="Box" back={toMore} />
               {home?.hubs.map(h => <HubCard key={h.id} hub={h} home={home} run={run} admin={me.admin} />)}
               {!home?.hubs.length && <Card><T>Ingen hub ennå.</T><Button label="Legg til hub" on onPress={() => setTab('legg')} /></Card>}</>}
+            {page === 'integ' && <><Header title="Andre integrasjoner" icon="Plus" back={toMore} />{home?.mine && <Integrations key={home.id} home={home} />}</>}
             {page === 'innst' && <><Header title="Innstillinger" back={toMore} /><Settings home={home} run={run} isDemo={isDemo} onSignOut={async () => { await signOut(); setSignedIn(false); setHomes([]); setMe(null); setTab('hjem'); }} /></>}
             {page === 'admin' && me.admin && <><Header title="Administrasjon" back={toMore} /><Admin data={overview} run={run} onKey={() => api('POST', '/api/admin/enroll-key').catch(e => (setError(e.message), null))} /></>}
           </View>}

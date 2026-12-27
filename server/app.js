@@ -1,6 +1,7 @@
 // Cube-API. Huben kobler seg ut hit (ingen åpne porter hjemme). Appen bruker /api/*, huben bruker /hub/*.
 // createApp får database, innlogging og klokke utenfra, så alt kan testes uten Neon.
 import { checkHubs } from './varsel.js';
+import { PROVIDERS } from './integrations.js';
 import { checkValue, mqttCommand } from '../hub/controls.js';
 import { learnRate, leadMinutes, minutesOfDay, validPlan, nextPhase } from './plan.js';
 export const MIN_SP = 5, MAX_SP = 30;
@@ -16,7 +17,7 @@ const RELEASE_URL = 'https://github.com/hans593/cube/releases/latest/download/ma
 const CLIMATE = ['termostat', 'viftekonvektor'];
 const KINDS = ['termostat', 'viftekonvektor', 'repeater', 'styringsenhet', 'annet'];
 
-export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor = fetchOutdoor, now = () => new Date(), review = null, fetchFn = fetch, mail = null, emailOf = async () => null }) {
+export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor = fetchOutdoor, now = () => new Date(), review = null, fetchFn = fetch, vault = null, mail = null, emailOf = async () => null }) {
   const one = async (q, p) => (await sql(q, p))[0];
   const audit = (actor, action, hub, detail = {}) => sql('insert into audit(actor,action,hub_id,detail) values($1,$2,$3,$4)', [actor, action, hub, JSON.stringify(detail)]);
   const at = (ms = 0) => new Date(now().getTime() + ms).toISOString();
@@ -69,9 +70,51 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
     return homes;
   }
 
+  // Integrasjoner hører til hjemmet, og bare eieren ser dem (heller ikke admin).
+  const failed = new Map(); // bruker -> tidspunkt for feilede innlogginger, så serveren ikke kan brukes til å gjette passord
+  const cache = new Map();
+  async function integrations(user, method, homeId, provider, body) {
+    const h = await home(user, homeId);
+    need(h.owner === user.id, 403, 'Bare eieren kan bruke integrasjoner');
+    need(vault, 503, 'Integrasjoner er ikke satt opp på serveren');
+    if (method === 'GET') {
+      const items = [];
+      for (const row of await sql('select provider, secret from integrations where home_id=$1 order by provider', [h.id])) {
+        const p = PROVIDERS[row.provider]; if (!p) continue;
+        let hit = cache.get(row.secret);
+        if (!hit || now() - hit.at > 60000) {
+          try { hit = { at: now(), chargers: await p.read(await vault.open(`${h.id}/${row.provider}`, row.secret), fetchFn) }; }
+          catch (e) { hit = { at: now(), chargers: [], error: /^Zaptec /.test(e.message) ? e.message : 'Fikk ikke hentet data' }; }
+          cache.set(row.secret, hit);
+        }
+        items.push({ provider: row.provider, chargers: hit.chargers, error: hit.error || null });
+      }
+      return { items };
+    }
+    if (method === 'DELETE') {
+      await sql('delete from integrations where home_id=$1 and provider=$2', [h.id, String(provider)]);
+      await audit(user.id, 'integrasjon-fjernet', null, { home: h.id, provider }); return { ok: true };
+    }
+    need(method === 'POST', 404, 'Finnes ikke');
+    const id = String(body.provider || '');
+    need(Object.hasOwn(PROVIDERS, id), 400, 'Ukjent integrasjon');
+    const username = text(body.username, 120), password = body.password;
+    need(typeof password === 'string' && password && password.length <= 200, 400, 'Skriv passordet');
+    const recent = (failed.get(user.id) || []).filter(t => now() - t < 600000);
+    need(recent.length < 5, 429, 'For mange forsøk. Vent ti minutter.');
+    let chargers;
+    try { chargers = await PROVIDERS[id].read({ username, password }, fetchFn); }
+    catch (e) { if (e.denied) failed.set(user.id, [...recent, now()]); need(false, 400, /^Zaptec /.test(e.message) ? e.message : 'Fikk ikke kontakt med leverandøren'); }
+    const secret = await vault.seal(`${h.id}/${id}`, { username, password });
+    await sql('insert into integrations(home_id,provider,secret) values($1,$2,$3) on conflict(home_id,provider) do update set secret=$3', [h.id, id, secret]);
+    await audit(user.id, 'integrasjon-lagt-til', null, { home: h.id, provider: id });
+    return { ok: true, chargers: chargers.length };
+  }
+
   async function api(user, method, path, body) {
     const p = path.split('/').filter(Boolean).map(decodeURIComponent); // ['api', ...]
     const [, a, b, c, d] = p;
+    if (a === 'integrations') return integrations(user, method, b, c, body);
     if (a === 'me') return { id: user.id, email: user.email, admin: user.admin };
     if (a === 'homes' && method === 'GET') return { homes: await homesOf(user, false) };
     if (a === 'homes' && method === 'POST' && !b) {

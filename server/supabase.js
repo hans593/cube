@@ -3,6 +3,7 @@ import pg from 'npm:pg@8.13.1';
 import { createApp } from './app.js';
 import { createReviewer } from './claude.js';
 import { createMailer } from './varsel.js';
+import { createVault } from './integrations.js';
 
 const env = k => Deno.env.get(k) || '';
 const pool = new pg.Pool({ connectionString: env('SUPABASE_DB_URL'), max: 2 });
@@ -20,7 +21,8 @@ async function verify(token) {
 const origins = (env('ALLOWED_ORIGINS') || 'https://bruker.smartheat.no,https://hans593.github.io,http://localhost:8081').split(',').map(x => x.trim()).filter(Boolean);
 const mail = createMailer({ apiKey: env('RESEND_API_KEY'), from: env('ALERT_FROM') || 'SmartHeat Cube <varsel@smartheat.no>' });
 const emailOf = async id => (await sql('select email from auth.users where id::text=$1', [id]))[0]?.email;
-const app = createApp({ sql, verify, mail, emailOf, origins, idleSeconds: Number(env('IDLE_SECONDS')) || 60, review: createReviewer({ apiKey: env('ANTHROPIC_API_KEY') }) });
+const vault = await createVault(env('SUPABASE_SERVICE_ROLE_KEY'));
+const app = createApp({ sql, verify, vault, mail, emailOf, origins, idleSeconds: Number(env('IDLE_SECONDS')) || 60, review: createReviewer({ apiKey: env('ANTHROPIC_API_KEY') }) });
 
 // Stien begynner med funksjonsnavnet (/api/...). Resten er den samme som før.
 Deno.serve(req => {

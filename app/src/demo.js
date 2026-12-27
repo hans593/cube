@@ -34,6 +34,12 @@ export async function demo(method, path, body = {}) {
   if (a === 'suggestions') return method === 'GET' ? { suggestions: [] } : { ok: true };
   if (a === 'devices' && d === 'plan') { const x = owner(b).devices.find(y => y.ieee === c); x.plan = body; return { ok: true }; }
   if (a === 'nearby') return { hubs: db.homes.some(h => h.hubs.some(x => x.id === 'CUBE-12AB-34CD')) ? [] : ['CUBE-12AB-34CD'] };
+  if (a === 'integrations') {
+    const h = home(b);
+    if (method === 'POST') h.integ = true;
+    if (method === 'DELETE') h.integ = false;
+    return method === 'GET' ? { items: h.integ ? [{ provider: 'zaptec', error: null, chargers: [{ id: 'c1', name: 'Garasje', online: true, mode: 3, watt: 7200, kwh: 4.5 }] }] : [] } : { ok: true };
+  }
   if (a === 'me') return { email: 'demo', admin: true };
   if (a === 'homes' && method === 'GET') return copy({ homes: db.homes });
   if (a === 'homes' && method === 'POST') { db.homes.push({ id: ++n, name: body.name, mine: true, admin_access: true, rooms: [], hubs: [], devices: [] }); return { id: n }; }
