@@ -1,4 +1,5 @@
 // Forvarming, Claude-klargjøring, Tuya og Z-Wave (med etterlignede biblioteker).
+import { saswellHeating } from '../app.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -130,4 +131,12 @@ test('læring anslår oppvarming når termostaten ikke melder den', () => {
   assert.equal(Math.round(learnRate(rows(23))), 100);
   assert.equal(learnRate(rows(19)), 60);
   assert.equal(learnRate(rows(23, false)), 60);
+});
+
+test('Saswell: datapunkt 113 viser om termostaten ber om varme', () => {
+  const run = (dp, extra = {}) => { const s = { values: { raw_dp: JSON.stringify({ 113: dp }), ...extra } }; saswellHeating(s); return s.heating; };
+  assert.equal(run(3), true);
+  assert.equal(run(1), false);
+  assert.equal(run(2), undefined);
+  assert.equal(run(3, { system_mode: 'off' }), false);
 });

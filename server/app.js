@@ -393,6 +393,7 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
           if (typeof d.ieee !== 'string' || !d.ieee) continue;
           seen.push(d.ieee);
           const state = d.state && typeof d.state === 'object' ? d.state : {};
+          if (/SAS936/i.test(d.model || '')) saswellHeating(state);
           await sql(`insert into devices(hub_id,ieee,protocol,vendor,model,auto_kind,state,updated,controls) values($1,$2,$3,$4,$5,$6,$7,$8,$9)
             on conflict(hub_id,ieee) do update set vendor=$4, model=$5, auto_kind=$6, state=$7, updated=$8, controls=$9`,
             [id, d.ieee, ['zwave', 'tuya'].includes(d.protocol) ? d.protocol : 'zigbee', d.vendor || null, d.model || null, KINDS.includes(d.kind) ? d.kind : 'annet', JSON.stringify(state), at(), JSON.stringify(Array.isArray(d.controls) ? d.controls.slice(0, 80) : [])]);
@@ -477,6 +478,16 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
       console.error(e.message); return reply({ error: 'Noe gikk galt' }, 500);
     }
   };
+}
+
+// Saswell SAS936 har ikke noe dokumentert «varmer»-felt. Datapunkt 113 er observert som 3 når den
+// ber om varme og 1 når den ikke gjør det. Andre verdier tolkes ikke.
+export function saswellHeating(state) {
+  if (typeof state.heating === 'boolean') return;
+  let dp; try { dp = JSON.parse(state.values?.raw_dp || '{}')['113']; } catch { return; }
+  if (state.values?.system_mode === 'off') state.heating = false;
+  else if (dp === 3) state.heating = true;
+  else if (dp === 1) state.heating = false;
 }
 
 // Utetemperatur fra MET Norge (gratis, krever at vi sier hvem vi er).
