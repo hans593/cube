@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Platform, Pressable, SafeAreaView, ScrollView, StatusBar, Text, View } from 'react-native';
+import { AppState, Platform, Pressable, ScrollView, StatusBar, Text, View } from 'react-native';
+import SafeAreaView from './src/safe';
 import { api, forgot, isDemo, isRecovery, restore, setPassword, signIn, signOut } from './src/api';
 import { C } from './src/theme';
 import { Button, Card, Input, Row, T } from './src/ui';
@@ -110,7 +111,7 @@ export default function App() {
   const nav = [['hjem', 'House', 'Hjem', ['hjem', 'enhet', 'boliger']], ['uke', 'CalendarDays', 'Ukeplan', ['uke']], ['mer', 'Ellipsis', 'Mer', ['mer', 'legg', 'hub', 'integ', 'innst', 'admin']]];
   const signedOut = newPw || signedIn === false;
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: C.bg, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }}>
       <StatusBar barStyle="dark-content" />
       <View style={{ flex: 1, width: '100%', maxWidth: 520, alignSelf: 'center' }}>
         <ScrollView key={signedOut ? 'ute' : page} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 30 }} keyboardShouldPersistTaps="handled">
