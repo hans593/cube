@@ -31,7 +31,7 @@ export function tuyaState(cfg, dps = {}) {
 }
 
 const VERSIONS = ['3.3', '3.4', '3.5'];
-const PAUSE = { next: 3000, round: 30000, data: 12000 };
+const PAUSE = { next: 3000, round: 30000, data: 12000, poll: 15000 };
 const PORT = 6668; // Tuya-enheter lytter her for lokal styring
 
 // Søker i hjemmenettet (/24) etter Tuya-enheter. Brukes når enheten ikke sender ut kringkasting som huben hører.
@@ -69,7 +69,7 @@ export async function createTuya({ file, log = console.log, TuyAPI, pause = PAUS
       return [...(cfg.foundIp ? [{ version: order[0], ip: cfg.foundIp }] : []), ...order.map(version => ({ version }))];
     };
     const later = ms => { if (!entry.stopped && !entry.timer) entry.timer = setTimeout(() => { entry.timer = null; connect(); }, ms); };
-    const drop = () => { const api = entry.api; entry.api = null; entry.connected = false; clearTimeout(entry.wait); try { api?.disconnect(); } catch {} };
+    const drop = () => { const api = entry.api; entry.api = null; entry.connected = false; clearTimeout(entry.wait); clearTimeout(entry.poll); try { api?.disconnect(); } catch {} };
     const note = (status, message) => { entry.status = status; entry.error = message ? String(message).slice(0, 120) : null; log(`Tuya ${cfg.id} (${entry.version}): ${status}${message ? ': ' + message : ''}`); };
     const fail = (status, message) => {
       drop();
@@ -96,7 +96,7 @@ export async function createTuya({ file, log = console.log, TuyAPI, pause = PAUS
       const mine = () => !entry.stopped && entry.api === api;
       const data = d => {
         if (!mine() || !d?.dps) return;
-        Object.assign(entry.dps, d.dps); got = true; clearTimeout(entry.wait);
+        Object.assign(entry.dps, d.dps); if (!got) poll(); got = true; clearTimeout(entry.wait);
         entry.status = 'Tilkoblet'; entry.error = null; entry.version = String(api.device?.version || version);
         const foundIp = cfg.ip ? undefined : ip || api.device?.ip;
         queue = [];
@@ -106,6 +106,19 @@ export async function createTuya({ file, log = console.log, TuyAPI, pause = PAUS
         if (!mine()) return;
         if (!got) return fail(opened ? 'Fikk ikke svar, sjekk lokal nøkkel' : 'Får ikke koblet til', last);
         note('Mistet forbindelsen', last); drop(); queue = []; later(pause.round);
+      };
+      // Enheten melder ikke alltid fra om endringer gjort i Tuya-appen: spør jevnlig. Svarer den ikke, kobles det opp på nytt.
+      let misses = 0;
+      const poll = () => {
+        clearTimeout(entry.poll);
+        entry.poll = setTimeout(async () => {
+          if (!mine() || typeof api.get !== 'function') return;
+          try { const r = await api.get({ schema: true }); if (r?.dps) data(r); misses = 0; }
+          catch (e) { log('Tuya ' + cfg.id + ': ' + e.message); misses++; }
+          if (!mine()) return;
+          if (misses < 3) return poll();
+          note('Mistet forbindelsen', 'svarer ikke på spørring'); drop(); queue = []; later(pause.next);
+        }, pause.poll ?? PAUSE.poll);
       };
       api.on('connected', () => { if (mine()) entry.connected = opened = true; });
       api.on('disconnected', lost);
@@ -126,7 +139,7 @@ export async function createTuya({ file, log = console.log, TuyAPI, pause = PAUS
     };
     connect(); // ikke vent: en frakoblet enhet skal ikke stoppe resten
   }
-  const stop = id => { const e = live.get(id); if (!e) return; e.stopped = true; clearTimeout(e.timer); clearTimeout(e.wait); try { e.api?.disconnect(); } catch {} live.delete(id); };
+  const stop = id => { const e = live.get(id); if (!e) return; e.stopped = true; clearTimeout(e.timer); clearTimeout(e.wait); clearTimeout(e.poll); try { e.api?.disconnect(); } catch {} live.delete(id); };
   const values = e => (e ? { tilkobling: e.status, protokoll: e.version, ...(e.hubIp ? { hubens_ip: e.hubIp, funnet_i_nettet: e.hosts } : {}), ...(e.error ? { feil: e.error } : {}), ...(Object.keys(e.dps).length ? { datapunkter: JSON.stringify(e.dps).slice(0, 300) } : {}) } : undefined);
   for (const cfg of list) await start(cfg);
 

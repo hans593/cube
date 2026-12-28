@@ -81,3 +81,22 @@ test('viftekonvektoren får av/på, modus og viftetrinn', async () => {
 test('vanlig Tuya-termostat får ingen viftevalg', () => {
   assert.deepEqual(fanControls({ 1: true, 16: 21, 24: 20 }).controls, []);
 });
+
+test('tuya spør enheten jevnlig, og kobler opp på nytt når den tier', async () => {
+  let temp = 23, silent = false, connects = 0;
+  class Api extends EventEmitter {
+    constructor(o) { super(); this.device = { version: o.version }; }
+    async find() {}
+    async connect() { connects++; this.emit('connected'); this.emit('data', { dps: { 16: temp, 24: 22 } }); }
+    async get() { if (silent) throw new Error('timeout'); return { dps: { 16: temp, 24: 22 } }; }
+    disconnect() {}
+  }
+  const t = await createTuya({ file: file(), log: () => {}, TuyAPI: Api, pause: { ...pause, poll: 5 } });
+  await t.run(add);
+  await until(() => t.list()[0].state.setpoint === 23);
+  temp = 19;
+  await until(() => t.list()[0].state.setpoint === 19);
+  silent = true;
+  await until(() => connects > 1);
+  t.close();
+});
