@@ -1,6 +1,8 @@
 // Tuya Wi-Fi-enheter styres lokalt over hjemmenettet. Nøklene ligger bare på huben (/etc/cube/tuya.json).
 // IKKE testet mot ekte utstyr. Datapunktene (dps) varierer mellom termostater, derfor kan de endres i fila.
 import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
 
 export const DEFAULT_DPS = { setpoint: '16', temp: '24', heating: null };
 
@@ -13,8 +15,25 @@ export function tuyaState(cfg, dps = {}) {
 
 const VERSIONS = ['3.3', '3.4', '3.5'];
 const PAUSE = { next: 3000, round: 30000, data: 12000 };
+const PORT = 6668; // Tuya-enheter lytter her for lokal styring
 
-export async function createTuya({ file, log = console.log, TuyAPI, pause = PAUSE }) {
+// Søker i hjemmenettet (/24) etter Tuya-enheter. Brukes når enheten ikke sender ut kringkasting som huben hører.
+export async function scanLan({ interfaces = os.networkInterfaces(), probe = portOpen } = {}) {
+  const own = Object.entries(interfaces).filter(([name]) => !/^(lo|docker|br-|veth|tun|wg|tailscale)/.test(name))
+    .flatMap(([, list]) => list || []).find(a => a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.'))?.address;
+  if (!own) return { own: null, hosts: [] };
+  const net3 = own.slice(0, own.lastIndexOf('.') + 1), all = Array.from({ length: 254 }, (_, i) => net3 + (i + 1)).filter(ip => ip !== own), hosts = [];
+  for (let i = 0; i < all.length; i += 48) await Promise.all(all.slice(i, i + 48).map(async ip => { if (await probe(ip)) hosts.push(ip); }));
+  return { own, hosts: hosts.slice(0, 30) };
+}
+function portOpen(host) {
+  return new Promise(done => {
+    const s = net.connect({ host, port: PORT }), end = ok => { s.destroy(); done(ok); };
+    s.setTimeout(1000, () => end(false)); s.once('connect', () => end(true)); s.once('error', () => end(false));
+  });
+}
+
+export async function createTuya({ file, log = console.log, TuyAPI, pause = PAUSE, scan = scanLan }) {
   const list = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : [];
   const live = new Map(); // id -> { api, dps, connected, status, timer }
   const save = () => fs.writeFileSync(file, JSON.stringify(list, null, 2), { mode: 0o600 });
@@ -25,35 +44,64 @@ export async function createTuya({ file, log = console.log, TuyAPI, pause = PAUS
     const order = [...new Set([cfg.found, cfg.version, ...VERSIONS].filter(Boolean))];
     const entry = { dps: {}, connected: false, stopped: false, status: 'Kobler til', error: null, version: order[0] };
     live.set(cfg.id, entry);
-    let n = 0;
+    // Forsøk i kø: først det som virket sist, så kringkasting, og til slutt enheter funnet ved søk i nettet.
+    let queue = [], hosts = null;
+    const plan = () => {
+      hosts = null;
+      if (cfg.ip) return order.map(version => ({ version, ip: cfg.ip }));
+      return [...(cfg.foundIp ? [{ version: order[0], ip: cfg.foundIp }] : []), ...order.map(version => ({ version }))];
+    };
     const later = ms => { if (!entry.stopped && !entry.timer) entry.timer = setTimeout(() => { entry.timer = null; connect(); }, ms); };
     const drop = () => { const api = entry.api; entry.api = null; entry.connected = false; clearTimeout(entry.wait); try { api?.disconnect(); } catch {} };
     const note = (status, message) => { entry.status = status; entry.error = message ? String(message).slice(0, 120) : null; log(`Tuya ${cfg.id} (${entry.version}): ${status}${message ? ': ' + message : ''}`); };
-    const fail = (status, message) => { note(status, message); drop(); n++; later(n % order.length ? pause.next : pause.round); };
+    const fail = (status, message) => {
+      drop();
+      if (hosts?.length && !queue.length) note(`Fant ${hosts.length} Tuya-enheter, ingen svarte på nøkkelen`, message);
+      else note(status, message);
+      later(queue.length ? pause.next : pause.round);
+    };
+    const search = async () => {
+      note('Søker i nettet', null);
+      let found = { own: null, hosts: [] };
+      try { found = await scan(); } catch (e) { log('Tuya søk: ' + e.message); }
+      if (entry.stopped) return;
+      entry.hubIp = found.own; hosts = found.hosts; entry.hosts = hosts.length;
+      queue = hosts.flatMap(ip => order.map(version => ({ version, ip })));
+    };
     const connect = async () => {
       if (entry.stopped) return;
-      const version = entry.version = order[n % order.length];
+      if (!queue.length) queue = plan();
+      const step = queue.shift(), version = entry.version = step.version, ip = step.ip;
       let got = false, opened = false, last = null;
       let api;
-      try { api = entry.api = new Lib({ id: cfg.id, key: cfg.key, ip: cfg.ip || undefined, version, issueGetOnConnect: true }); }
+      try { api = entry.api = new Lib({ id: cfg.id, key: cfg.key, ip, version, issueGetOnConnect: true }); }
       catch (e) { return fail('Ugyldige opplysninger', e.message); }
       const mine = () => !entry.stopped && entry.api === api;
       const data = d => {
         if (!mine() || !d?.dps) return;
         Object.assign(entry.dps, d.dps); got = true; clearTimeout(entry.wait);
         entry.status = 'Tilkoblet'; entry.error = null; entry.version = String(api.device?.version || version);
-        if (cfg.found !== entry.version) { cfg.found = entry.version; save(); }
+        const foundIp = cfg.ip ? undefined : ip || api.device?.ip;
+        queue = [];
+        if (cfg.found !== entry.version || (foundIp && cfg.foundIp !== foundIp)) { cfg.found = entry.version; if (foundIp) cfg.foundIp = foundIp; save(); }
       };
       const lost = () => {
         if (!mine()) return;
         if (!got) return fail(opened ? 'Fikk ikke svar, sjekk lokal nøkkel' : 'Får ikke koblet til', last);
-        note('Mistet forbindelsen', last); drop(); later(pause.round);
+        note('Mistet forbindelsen', last); drop(); queue = []; later(pause.round);
       };
       api.on('connected', () => { if (mine()) entry.connected = opened = true; });
       api.on('disconnected', lost);
       api.on('error', e => { last = e?.message || String(e); log('Tuya ' + cfg.id + ': ' + last); });
       api.on('data', data); api.on('dp-refresh', data);
-      try { if (!cfg.ip) await api.find(); } catch (e) { if (mine()) fail('Finner ikke enheten på nettet', e.message); return; }
+      if (!ip) {
+        try { await api.find(); } catch (e) {
+          if (!mine()) return;
+          drop(); await search();
+          if (!entry.stopped) fail('Finner ikke enheten på nettet', e.message);
+          return;
+        }
+      }
       if (!mine()) return;
       entry.version = String(api.device?.version || version);
       entry.wait = setTimeout(() => { if (!got) lost(); }, pause.data);
@@ -62,7 +110,7 @@ export async function createTuya({ file, log = console.log, TuyAPI, pause = PAUS
     connect(); // ikke vent: en frakoblet enhet skal ikke stoppe resten
   }
   const stop = id => { const e = live.get(id); if (!e) return; e.stopped = true; clearTimeout(e.timer); clearTimeout(e.wait); try { e.api?.disconnect(); } catch {} live.delete(id); };
-  const values = e => (e ? { tilkobling: e.status, protokoll: e.version, ...(e.error ? { feil: e.error } : {}), ...(Object.keys(e.dps).length ? { datapunkter: JSON.stringify(e.dps).slice(0, 300) } : {}) } : undefined);
+  const values = e => (e ? { tilkobling: e.status, protokoll: e.version, ...(e.hubIp ? { hubens_ip: e.hubIp, funnet_i_nettet: e.hosts } : {}), ...(e.error ? { feil: e.error } : {}), ...(Object.keys(e.dps).length ? { datapunkter: JSON.stringify(e.dps).slice(0, 300) } : {}) } : undefined);
   for (const cfg of list) await start(cfg);
 
   return {
