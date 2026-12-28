@@ -24,10 +24,11 @@ function statusOf(d, hub) {
   if (s.age > 3600) return { text: 'Gamle målinger', color: C.warn };
   if (d.command?.state === 'ubekreftet') return { text: 'Ikke bekreftet', color: C.warn };
   if (d.command?.state === 'venter') return { text: 'Venter på termostaten' };
+  if (s.values?.tilkobling && s.values.tilkobling !== 'Tilkoblet') return { text: 'Ikke tilkoblet' };
+  if (s.values?.av_pa === 'Av') return { text: 'Av' };
   if (typeof s.temp !== 'number') return { text: 'Ukjent' };
   if (s.heating) return { text: 'Varmer', color: C.heat, flame: true };
   if (typeof s.setpoint !== 'number') return { text: 'Romtemperatur' };
-  if (s.values?.tilkobling && s.values.tilkobling !== 'Tilkoblet') return { text: 'Ikke tilkoblet' };
   if (s.values?.system_mode === 'off') return { text: 'Av' };
   if (s.temp >= s.setpoint - 0.2) return { text: 'Varmt nok' };
   // Noen termostater (f.eks. Saswell) melder ikke om de varmer. Da sier vi bare at rommet er kjøligere enn ønsket.

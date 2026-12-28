@@ -6,6 +6,23 @@ import os from 'node:os';
 
 export const DEFAULT_DPS = { setpoint: '16', temp: '24', heating: null };
 
+// Viftekonvektorens termostat (FC-032L): 1 = av/på, 2 = modus, 28 = viftetrinn. Sett fra enheten selv, unntatt «wind».
+const FAN = {
+  av_pa: { dp: 1, name: 'Av/på', map: [[true, 'På'], [false, 'Av']] },
+  modus: { dp: 2, name: 'Modus', map: [['hot', 'Varme'], ['cold', 'Kjøling'], ['wind', 'Vifte']] },
+  vifte: { dp: 28, name: 'Viftetrinn', map: [['auto', 'Auto'], ...[1, 2, 3, 4, 5].map(i => ['level' + i, String(i)])] },
+};
+// Bare enheter som har viftetrinn får knappene, så andre termostater ikke får skrevet til ukjente datapunkter.
+const isFan = dps => typeof dps[28] === 'string' && /^(auto|level\d)$/.test(dps[28]);
+export function fanControls(dps = {}) {
+  if (!isFan(dps)) return { controls: [], values: {} };
+  const have = Object.entries(FAN).filter(([, f]) => f.dp in dps);
+  return {
+    controls: have.map(([p, f]) => ({ p, name: f.name, type: 'enum', access: 3, values: f.map.map(m => m[1]) })),
+    values: Object.fromEntries(have.map(([p, f]) => [p, f.map.find(m => m[0] === dps[f.dp])?.[1] ?? String(dps[f.dp])])),
+  };
+}
+
 export function tuyaState(cfg, dps = {}) {
   const map = { ...DEFAULT_DPS, ...cfg.dps }, scale = cfg.scale || 1;
   const val = k => (typeof dps[map[k]] === 'number' ? dps[map[k]] / scale : undefined);
@@ -117,7 +134,11 @@ export async function createTuya({ file, log = console.log, TuyAPI, pause = PAUS
     prefix: 'tuya:',
     handles: c => c.type === 'tuya_add' || c.ieee?.startsWith('tuya:'),
     ready: () => true,
-    list: () => list.map(cfg => ({ ieee: 'tuya:' + cfg.id, protocol: 'tuya', vendor: 'Tuya', model: 'Wi-Fi', kind: 'termostat', state: { ...tuyaState(cfg, live.get(cfg.id)?.dps), values: values(live.get(cfg.id)) } })),
+    list: () => list.map(cfg => {
+      const e = live.get(cfg.id), fan = fanControls(e?.dps), info = values(e);
+      return { ieee: 'tuya:' + cfg.id, protocol: 'tuya', vendor: 'Tuya', model: 'Wi-Fi', kind: fan.controls.length ? 'viftekonvektor' : 'termostat',
+        state: { ...tuyaState(cfg, e?.dps), values: info && { ...fan.values, ...info } }, controls: fan.controls };
+    }),
     async run(c) {
       if (c.type === 'tuya_add') {
         const { id, key, ip, scale, version } = c.payload;
@@ -134,6 +155,12 @@ export async function createTuya({ file, log = console.log, TuyAPI, pause = PAUS
         if (!(v >= 5 && v <= 30)) throw new Error('kan ikke sette temperatur');
         if (!e?.connected) throw new Error('enheten er ikke tilkoblet');
         return e.api.set({ dps: Number({ ...DEFAULT_DPS, ...cfg.dps }.setpoint), set: Math.round(v * (cfg.scale || 1)) });
+      }
+      if (c.type === 'set') {
+        const e = live.get(id), f = FAN[c.payload.property], hit = f?.map.find(m => m[1] === c.payload.value);
+        if (!hit || !e || !isFan(e.dps) || !(f.dp in e.dps)) throw new Error('ugyldig verdi');
+        if (!e.connected) throw new Error('enheten er ikke tilkoblet');
+        return e.api.set({ dps: f.dp, set: hit[0] });
       }
       throw new Error('ukjent kommando');
     },
