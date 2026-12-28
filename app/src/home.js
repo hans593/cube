@@ -27,6 +27,7 @@ function statusOf(d, hub) {
   if (typeof s.temp !== 'number') return { text: 'Ukjent' };
   if (s.heating) return { text: 'Varmer', color: C.heat, flame: true };
   if (typeof s.setpoint !== 'number') return { text: 'Romtemperatur' };
+  if (s.values?.tilkobling && s.values.tilkobling !== 'Tilkoblet') return { text: 'Ikke tilkoblet' };
   if (s.values?.system_mode === 'off') return { text: 'Av' };
   if (s.temp >= s.setpoint - 0.2) return { text: 'Varmt nok' };
   // Noen termostater (f.eks. Saswell) melder ikke om de varmer. Da sier vi bare at rommet er kjøligere enn ønsket.
