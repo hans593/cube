@@ -80,7 +80,7 @@ export function Device({ url, provider, d, onDone, rooms }) {
 export function useIntegrations(home) {
   const id = home?.mine ? home.id : null;
   const [data, setData] = useState({ id: null, items: [] });
-  const load = useCallback(() => (id === null ? Promise.resolve() : api('GET', '/api/integrations/' + id).then(r => setData({ id, items: r.items || [] })).catch(() => {})), [id]);
+  const load = useCallback(fresh => (id === null ? Promise.resolve() : api('GET', '/api/integrations/' + id + (fresh === true ? '/fresh' : '')).then(r => setData({ id, items: r.items || [] })).catch(() => {})), [id]);
   useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
   return [data.id === id ? data.items : [], load];
 }

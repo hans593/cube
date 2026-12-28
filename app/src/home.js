@@ -99,6 +99,11 @@ function Line({ d, title, sub, icon, hub, open, border }) {
 }
 
 // En enhet fra en integrasjon som er lagt i et rom. Trykk for å stille, se historikk eller flytte.
+function Refresh({ load }) {
+  const [busy, setBusy] = useState(false);
+  return <Button label={busy ? 'Henter …' : 'Oppdater nå'} a11y="Hent ferske tall fra tilkoblede tjenester" disabled={busy} onPress={() => { setBusy(true); load(true).finally(() => setBusy(false)); }} />;
+}
+
 function LinkedLine({ room, d, provider, home, load, border }) {
   const [open, setOpen] = useState(false);
   const value = d.log?.room ?? d.log?.floor;
@@ -167,6 +172,7 @@ export function Overview({ home, demo, run, suggestions = [], choose, open, addH
           <View style={s.panel}>{others.map((d, i) => <Line key={keyOf(d)} d={d} title={d.name} icon={d.kind === 'repeater' ? 'Wifi' : 'Box'} hub={hubOf(d)} border={i > 0} open={() => open(d)} />)}</View>
         </>}
         {home?.mine && <IntegrationSummary key={home.id} home={home} items={items} load={load} />}
+        {home?.mine && items.length > 0 && <Refresh load={load} />}
       </View>
     </View>
   );

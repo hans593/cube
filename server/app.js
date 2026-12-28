@@ -82,11 +82,13 @@ export function createApp({ sql, verify, idleSeconds = 60, origins = [], outdoor
       return { rows };
     }
     if (method === 'GET') {
+      // «Oppdater nå»: hent på nytt selv om svaret ikke er utløpt, men ikke oftere enn hvert 30. sekund.
+      const fresh = provider === 'fresh';
       const items = [];
       for (const row of await sql('select provider, secret from integrations where home_id=$1 order by provider', [h.id])) {
         const p = PROVIDERS[row.provider]; if (!p) continue;
         let hit = cache.get(row.secret);
-        if (!hit || now() - hit.at > p.ttl) {
+        if (!hit || now() - hit.at > (fresh ? Math.min(p.ttl, 30000) : p.ttl)) {
           try { hit = { at: now(), devices: await p.read(await vault.open(`${h.id}/${row.provider}`, row.secret), fetchFn, { connect }) }; }
           catch (e) { hit = { at: now(), devices: [], error: e.show ? e.message : 'Fikk ikke hentet data' }; }
           cache.set(row.secret, hit);
