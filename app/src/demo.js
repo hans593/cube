@@ -20,7 +20,7 @@ db.homes[0].devices[0].controls = [
   { p: 'local_temperature', name: 'Local temperature', type: 'numeric', access: 5, unit: '°C' },
 ];
 db.homes[0].devices[0].state.net = { type: 'EndDevice', address: 4660, power: 'Battery', firmware: '1.0', modelId: 'EONE-BATB', maker: 'ENGO', interview: true, supported: true, lastSeen: new Date().toISOString() };
-db.homes[0].devices[0].state.values = { system_mode: 'heat', local_temperature_calibration: 0, child_lock: 'UNLOCK', local_temperature: 20.8, linkquality: 140 };
+db.homes[0].devices[0].state.values = { system_mode: 'heat', humidity: 55, local_temperature_calibration: 0, child_lock: 'UNLOCK', local_temperature: 20.8, linkquality: 140 };
 const fail = m => { throw new Error(m); };
 export async function demo(method, path, body = {}) {
   const p = path.split('/').filter(Boolean).slice(1), [a, b, c, d] = p;

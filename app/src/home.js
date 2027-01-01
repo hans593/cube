@@ -17,6 +17,11 @@ const roomIcon = name => (/stue/i.test(name) ? 'Sofa' : /bad|dusj/i.test(name) ?
 // Ønsket temperatur slik den er nå: en endring som venter vises til termostaten har svart.
 const wantedOf = d => (d.command && d.command.state !== 'ubekreftet' ? d.command.value : d.state?.setpoint);
 
+// Ekstra målinger, bare når termostaten faktisk melder dem.
+const CALIBRATION = 'local_temperature_calibration';
+const humidityOf = d => (typeof d.state?.values?.humidity === 'number' ? Math.round(d.state.values.humidity) : null);
+const extrasOf = d => [humidityOf(d) != null && `fukt ${humidityOf(d)} %`, d.state?.battery != null && `batteri ${d.state.battery} %`].filter(Boolean).join(' · ');
+
 // Det viktigste om enheten akkurat nå. Ingenting påstås som vi ikke vet.
 function statusOf(d, hub) {
   const s = d.state || {};
@@ -79,8 +84,8 @@ function Hero({ home, demo, choose }) {
 }
 
 function Line({ d, title, sub, icon, hub, open, border }) {
-  const climate = isClimate(d), st = statusOf(d, hub);
-  const label = [title, sub, climate ? `målt ${temp(d.state?.temp)}, ønsket ${short(wantedOf(d))}` : KINDS[d.kind], st.text].filter(Boolean).join(', ');
+  const climate = isClimate(d), st = statusOf(d, hub), extras = climate ? extrasOf(d) : '';
+  const label = [title, sub, climate ? `målt ${temp(d.state?.temp)}, ønsket ${short(wantedOf(d))}` : KINDS[d.kind], st.text, extras].filter(Boolean).join(', ');
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={open} style={({ pressed }) => [s.item, border && s.border, pressed && { opacity: 0.6 }]}>
       <View style={s.tile}><Icon name={icon} /></View>
@@ -88,6 +93,7 @@ function Line({ d, title, sub, icon, hub, open, border }) {
         <Text style={s.bold}>{title}</Text>
         {!!sub && <Text style={s.small}>{sub}</Text>}
         {climate ? <Status st={st} /> : <Text style={s.small}>{KINDS[d.kind]}{d.state?.link != null ? ` · signal ${d.state.link}` : ''}</Text>}
+        {!!extras && <Text style={s.small}>{extras}</Text>}
       </View>
       {climate && (
         <View style={{ alignItems: 'flex-end' }}>
@@ -180,6 +186,48 @@ export function Overview({ home, demo, run, suggestions = [], choose, open, addH
   );
 }
 
+function Facts({ d }) {
+  const st = d.state || {}, humidity = humidityOf(d);
+  const rows = [
+    ['Varmer nå', typeof st.heating === 'boolean' ? (st.heating ? 'Ja' : 'Nei') : null],
+    ['Luftfuktighet', humidity != null ? humidity + ' %' : null],
+    ['Batteri', st.battery != null ? st.battery + ' %' : null],
+  ].filter(r => r[1] !== null);
+  return rows.map(([label, value]) => (
+    <View key={label} style={[s.between, { width: '100%' }]}><T mut>{label}</T><Text style={s.bold}>{value}</Text></View>
+  ));
+}
+
+// Justerer termostatens egen måling. Vises bare for termostater som tilbyr det.
+function Calibration({ d, run }) {
+  const c = d.controls?.find(x => x.p === CALIBRATION && x.access & 2);
+  const [sent, setSent] = useState(null);
+  if (!c) return null;
+  const reported = d.state?.values?.[CALIBRATION];
+  const value = sent ?? (typeof reported === 'number' ? reported : 0), by = c.step || 1;
+  const set = async next => {
+    const v = Math.round(next * 10) / 10;
+    setSent(v);
+    if ((await run('POST', devPath(d) + '/set', { property: c.p, value: v })) === false) setSent(null);
+  };
+  const button = (dir, icon, label) => {
+    const next = value + dir * by, off = (c.min != null && next < c.min) || (c.max != null && next > c.max);
+    return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={off} onPress={() => set(next)} style={[s.step, off && { opacity: 0.4 }]}><Icon name={icon} /></Pressable>;
+  };
+  return (
+    <Card style={{ alignItems: 'center' }}>
+      <Text style={s.bold}>Kalibrering</Text>
+      <T mut style={{ textAlign: 'center' }}>Viser termostaten feil temperatur, kan du rette den her.</T>
+      <View style={[s.between, { width: '100%' }]}>
+        {button(-1, 'Minus', 'Mindre kalibrering')}
+        <Text accessibilityLiveRegion="polite" style={[s.number, { fontSize: 30 }]}>{(value > 0 ? '+' : '') + short(value)}</Text>
+        {button(1, 'Plus', 'Mer kalibrering')}
+      </View>
+      {sent !== null && sent !== reported && <T mut>Sendt. Venter på termostaten.</T>}
+    </Card>
+  );
+}
+
 export function DevicePage({ d, home, run, back }) {
   const [draft, setDraft] = useState(null), [busy, setBusy] = useState(false), [name, setName] = useState(d.name);
   const st = d.state || {}, climate = isClimate(d), hub = home.hubs.find(h => h.id === d.hubId), cmd = d.command;
@@ -190,13 +238,14 @@ export function DevicePage({ d, home, run, back }) {
   return (
     <View>
       <Header title={d.name} icon={roomIcon(room?.name || d.name)} back={back} />
-      <T mut style={{ textAlign: 'center', marginBottom: 10 }}>{[room?.name, KINDS[d.kind], d.model, st.battery != null ? `batteri ${st.battery} %` : null].filter(Boolean).join(' · ')}</T>
+      <T mut style={{ textAlign: 'center', marginBottom: 10 }}>{[room?.name, KINDS[d.kind], d.model].filter(Boolean).join(' · ')}</T>
       {st.age > 3600 && <Card><T style={{ color: C.warn }}>Ikke hørt fra enheten på {Math.floor(st.age / 3600)} t. Målingene kan være gamle.</T></Card>}
       {climate && (
         <Card style={{ alignItems: 'center', padding: 20 }}>
           <Text style={s.bold}>Temperatur nå</Text>
           <Text style={[s.number, { fontSize: 58 }]}>{temp(st.temp)}</Text>
           <Status st={statusOf(d, hub)} />
+          <Facts d={d} />
           <View style={[s.border, { width: '100%', marginVertical: 6 }]} />
           <Text style={s.bold}>Ønsket temperatur</Text>
           <View style={[s.between, { width: '100%' }]}>
@@ -216,6 +265,7 @@ export function DevicePage({ d, home, run, back }) {
           </>}
         </Card>
       )}
+      {climate && <Calibration d={d} run={run} />}
       {climate && <Card><Plan key={JSON.stringify(d.plan)} d={d} run={run} /></Card>}
       {(d.controls?.length > 0 || st.values) && <Card><Controls d={d} run={run} /></Card>}
       <Card>
