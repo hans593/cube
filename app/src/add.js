@@ -25,7 +25,7 @@ const Icon = ({ name, size = 30, color = C.blue }) => (
 const TYPES = [
   { id: 'termostat', label: 'Termostat', sub: 'Zigbee', steps: ['Sjekk at termostaten har strøm eller nye batterier.', 'Sett den i paringsmodus (se bruksanvisningen). Ofte holder du inne en knapp til Zigbee-symbolet blinker.'] },
   { id: 'viftekonvektor', label: 'Viftekonvektor', sub: 'Zigbee', steps: ['Slå på strømmen til viftekonvektoren.', 'Sett termostaten på den i paringsmodus (se bruksanvisningen).'] },
-  { id: 'styringsenhet', label: 'Styringsenhet', sub: 'Vannflow', steps: ['Koble styringsenheten til strøm.', 'Hold inne paringsknappen til lyset blinker.'] },
+  { id: 'styringsenhet', label: 'Styringsenhet', sub: 'Vannflow', steps: ['Koble styringsenheten til strøm.', 'Hold inne paringsknappen til lyset blinker. På Engo ECB62-ZB: hold PAIR i 10 sekunder til rød lampe blinker.'] },
   { id: 'repeater', label: 'Repeater', sub: 'Lengre rekkevidde', steps: ['Sett repeateren i en stikkontakt omtrent midt mellom huben og enheten med dårlig dekning.', 'Sett den i paringsmodus.'] },
   { id: 'tuya', label: 'Wi-Fi-termostat', sub: 'Tuya', feature: 'tuya' },
   { id: 'zwave', label: 'Z-Wave', sub: 'Eldre enheter', feature: 'zwave', steps: ['Ha enheten nær huben.', 'Sett den i inkluderingsmodus, ofte tre raske trykk på knappen.'] },

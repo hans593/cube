@@ -198,6 +198,29 @@ function Facts({ d }) {
   ));
 }
 
+// Sonene på en styringsenhet (Engo ECB62-ZB): hvilke som får varme akkurat nå.
+const ZONES = ['1', '2', '3', '4', '5', '6', 'a', 'b'];
+function Zones({ d }) {
+  const v = d.state?.values || {};
+  const list = ZONES.filter(z => v['zone_' + z] !== undefined || v[`zone_${z}_linked`] !== undefined);
+  const row = (key, label, note, on) => (
+    <View key={key} style={s.between}>
+      <View style={{ flex: 1 }}><T>{label}</T>{!!note && <T mut>{note}</T>}</View>
+      <Text style={[s.bold, on === 'ON' && { color: C.heat }]}>{on === 'ON' ? 'På' : on === 'OFF' ? 'Av' : '–'}</Text>
+    </View>
+  );
+  return (
+    <Card style={{ gap: 10 }}>
+      <Text style={s.bold}>Soner</Text>
+      {!list.length && <T mut>Venter på første melding fra styringsenheten.</T>}
+      {list.map(z => row(z, (v[`zone_${z}_name`] || 'Sone ' + z.toUpperCase()),
+        v[`zone_${z}_linked`] === 'ON' ? 'Termostat koblet' : v[`zone_${z}_linked`] === 'OFF' ? 'Ingen termostat koblet' : null, v['zone_' + z]))}
+      {v.pump_state !== undefined && row('pump', 'Pumpe', null, v.pump_state)}
+      {v.boiler_state !== undefined && row('boiler', 'Varmekilde', null, v.boiler_state)}
+    </Card>
+  );
+}
+
 // Justerer termostatens egen måling. Vises bare for termostater som tilbyr det.
 function Calibration({ d, run }) {
   const c = d.controls?.find(x => x.p === CALIBRATION && x.access & 2);
@@ -266,6 +289,7 @@ export function DevicePage({ d, home, run, back }) {
         </Card>
       )}
       {climate && <Calibration d={d} run={run} />}
+      {d.model === 'ECB62-ZB' && <Zones d={d} />}
       {climate && <Card><Plan key={JSON.stringify(d.plan)} d={d} run={run} /></Card>}
       {(d.controls?.length > 0 || st.values) && <Card><Controls d={d} run={run} /></Card>}
       <Card>
